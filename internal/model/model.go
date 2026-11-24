@@ -1,0 +1,240 @@
+// Package model holds the JSON contract shared between the Go backend and the web frontend.
+package model
+
+type Status string
+
+const (
+	Added     Status = "added"
+	Removed   Status = "removed"
+	Modified  Status = "modified"
+	Unchanged Status = "unchanged"
+)
+
+type PR struct {
+	Number       int    `json:"number"`
+	Title        string `json:"title"`
+	URL          string `json:"url"`
+	Author       string `json:"author"`
+	Repo         string `json:"repo"`
+	State        string `json:"state"`
+	Body         string `json:"body"`
+	BaseRef      string `json:"baseRef"`
+	HeadRef      string `json:"headRef"`
+	BaseSha      string `json:"baseSha"`
+	HeadSha      string `json:"headSha"`
+	MergeBaseSha string `json:"mergeBaseSha"`
+}
+
+type AssetCounts struct {
+	Added    int `json:"added"`
+	Removed  int `json:"removed"`
+	Modified int `json:"modified"`
+	Impacted int `json:"impacted"`
+}
+
+type Summary struct {
+	Assets       AssetCounts `json:"assets"`
+	FilesChanged int         `json:"filesChanged"`
+}
+
+type Review struct {
+	PR         PR         `json:"pr"`
+	Summary    Summary    `json:"summary"`
+	Pipelines  []Pipeline `json:"pipelines"`
+	Nodes      []Node     `json:"nodes"`
+	Edges      []Edge     `json:"edges"`
+	OtherFiles []FileDiff `json:"otherFiles"`
+}
+
+type ParseErrors struct {
+	Base string `json:"base,omitempty"`
+	Head string `json:"head,omitempty"`
+}
+
+type Pipeline struct {
+	ID             string       `json:"id"`
+	Name           string       `json:"name"`
+	Path           string       `json:"path"`
+	Status         Status       `json:"status"`
+	DefinitionFile *FileDiff    `json:"definitionFile,omitempty"`
+	ParseErrors    *ParseErrors `json:"parseErrors,omitempty"`
+}
+
+type Node struct {
+	ID         string        `json:"id"`
+	Name       string        `json:"name"`
+	PipelineID *string       `json:"pipelineId"`
+	Type       string        `json:"type"`
+	Status     Status        `json:"status"`
+	Impacted   bool          `json:"impacted"`
+	External   bool          `json:"external"`
+	Path       string        `json:"path,omitempty"`
+	Files      []FileDiff    `json:"files"`
+	Changes    *AssetChanges `json:"changes,omitempty"`
+	Before     *AssetInfo    `json:"before,omitempty"`
+	After      *AssetInfo    `json:"after,omitempty"`
+}
+
+type AssetInfo struct {
+	Description     string   `json:"description"`
+	Connection      string   `json:"connection"`
+	Owner           string   `json:"owner"`
+	Materialization string   `json:"materialization"`
+	Columns         int      `json:"columns"`
+	Checks          int      `json:"checks"`
+	Upstreams       []string `json:"upstreams"`
+}
+
+type FieldChange struct {
+	Field  string `json:"field"`
+	Before any    `json:"before"`
+	After  any    `json:"after"`
+}
+
+type ColumnInfo struct {
+	Name        string   `json:"name"`
+	Type        string   `json:"type"`
+	Description string   `json:"description"`
+	Checks      []string `json:"checks"`
+}
+
+type ColumnChange struct {
+	Name   string        `json:"name"`
+	Fields []FieldChange `json:"fields"`
+}
+
+type ColumnChanges struct {
+	Added    []ColumnInfo   `json:"added"`
+	Removed  []ColumnInfo   `json:"removed"`
+	Modified []ColumnChange `json:"modified"`
+}
+
+type CheckChanges struct {
+	Added    []string `json:"added"`
+	Removed  []string `json:"removed"`
+	Modified []string `json:"modified"`
+}
+
+type UpstreamChanges struct {
+	Added   []string `json:"added"`
+	Removed []string `json:"removed"`
+}
+
+type AssetChanges struct {
+	Fields       []FieldChange   `json:"fields"`
+	Columns      ColumnChanges   `json:"columns"`
+	CustomChecks CheckChanges    `json:"customChecks"`
+	Upstreams    UpstreamChanges `json:"upstreams"`
+}
+
+type Edge struct {
+	ID     string `json:"id"`
+	Source string `json:"source"`
+	Target string `json:"target"`
+	Status Status `json:"status"` // added | removed | unchanged
+}
+
+type FileDiff struct {
+	Path      string `json:"path"`
+	OldPath   string `json:"oldPath,omitempty"`
+	Status    string `json:"status"` // added | removed | modified | renamed
+	Patch     string `json:"patch"`
+	Binary    bool   `json:"binary"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	// Sections splits the patch of an asset file with an embedded @bruin
+	// definition block into code and definition parts. Omitted otherwise.
+	Sections []DiffSection `json:"sections,omitempty"`
+}
+
+// DiffSection is the part of a FileDiff that touches either the embedded
+// definition block ("definition") or the rest of the file ("code"). Patch is a
+// complete unified diff for the same file with correct original line numbers.
+type DiffSection struct {
+	Kind      string `json:"kind"` // code | definition
+	Patch     string `json:"patch"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+}
+
+// PRSummary is one row of the PR picker.
+type PRSummary struct {
+	Number         int      `json:"number"`
+	Title          string   `json:"title"`
+	URL            string   `json:"url"`
+	Author         string   `json:"author"`
+	State          string   `json:"state"`
+	IsDraft        bool     `json:"isDraft"`
+	BaseRef        string   `json:"baseRef"`
+	HeadRef        string   `json:"headRef"`
+	UpdatedAt      string   `json:"updatedAt"`
+	Additions      int      `json:"additions"`
+	Deletions      int      `json:"deletions"`
+	ChangedFiles   int      `json:"changedFiles"`
+	ReviewDecision string   `json:"reviewDecision"`
+	Labels         []string `json:"labels"`
+}
+
+// Conversation is the PR description, its timeline comments and inline review threads.
+type Conversation struct {
+	Description Description `json:"description"`
+	Comments    []Comment   `json:"comments"`
+	Threads     []Thread    `json:"threads"`
+	Truncated   bool        `json:"truncated"`
+}
+
+// Description is the PR body; HTML is empty when the PR has none.
+type Description struct {
+	HTML      string `json:"html"`
+	Author    string `json:"author"`
+	CreatedAt string `json:"createdAt"`
+}
+
+// Comment kinds.
+const (
+	KindComment = "comment"
+	KindReview  = "review"
+	KindInline  = "inline"
+)
+
+// Comment is one issue comment, review summary or inline review comment.
+type Comment struct {
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Author      string `json:"author"`
+	IsBot       bool   `json:"isBot"`
+	AvatarURL   string `json:"avatarUrl"`
+	CreatedAt   string `json:"createdAt"`
+	URL         string `json:"url"`
+	HTML        string `json:"html"`
+	ReviewState string `json:"reviewState,omitempty"` // only for kind "review"
+}
+
+// Thread is an inline review-comment thread. Line/StartLine are null when outdated or file-level.
+type Thread struct {
+	ID         string    `json:"id"`
+	Path       string    `json:"path"`
+	Line       *int      `json:"line"`
+	StartLine  *int      `json:"startLine"`
+	Side       string    `json:"side"`
+	IsResolved bool      `json:"isResolved"`
+	IsOutdated bool      `json:"isOutdated"`
+	DiffHunk   string    `json:"diffHunk"`
+	Comments   []Comment `json:"comments"`
+}
+
+// NewThread is a request to start an inline review thread on the PR's head commit.
+// StartLine is set for multi-line comments (Line is the end of the range, on the same Side).
+type NewThread struct {
+	Path      string `json:"path"`
+	Line      int    `json:"line"`
+	Side      string `json:"side"`
+	StartLine *int   `json:"startLine,omitempty"`
+	Body      string `json:"body"`
+}
+
+// ThreadResolution is the result of resolving or unresolving a review thread.
+type ThreadResolution struct {
+	ID         string `json:"id"`
+	IsResolved bool   `json:"isResolved"`
+}

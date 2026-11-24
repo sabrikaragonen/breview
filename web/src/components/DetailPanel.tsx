@@ -1,0 +1,158 @@
+import { useState } from "react";
+import type { AssetNode, Pipeline, Thread } from "../types";
+import { STATUS_LABEL } from "../lib/format";
+import { ChangeSummary } from "./ChangeSummary";
+import { DiffView, FormatToggle, SplitToggle, hasSections, useDiffFormat, useSplitSections } from "./DiffView";
+import { FileViewer } from "./FileViewer";
+import { visualKind } from "./AssetNode";
+import { ThreadList } from "./ThreadCard";
+
+interface Props {
+  node: AssetNode;
+  pipeline: Pipeline | undefined;
+  byId: ReadonlyMap<string, AssetNode>;
+  upstream: string[];
+  downstream: string[];
+  changedAncestors: string[];
+  /** inline review threads on this asset's files, unresolved first */
+  threads: Thread[];
+  viewed: boolean;
+  onToggleViewed: () => void;
+  onSelect: (id: string) => void;
+  onClose: () => void;
+  onToggleWide: () => void;
+}
+
+function NodeList({ ids, byId, onSelect }: { ids: string[]; byId: ReadonlyMap<string, AssetNode>; onSelect: (id: string) => void }) {
+  if (!ids.length) return <p className="muted small">None</p>;
+  return (
+    <ul className="nodelist">
+      {ids.map((id) => {
+        const n = byId.get(id);
+        const kind = n ? visualKind(n) : "unchanged";
+        return (
+          <li key={id}>
+            <button type="button" className="link mono" onClick={() => onSelect(id)}>{n?.name ?? id}</button>
+            <span className={`tag tag-${kind}`}>{STATUS_LABEL[kind]}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function DetailPanel(p: Props) {
+  const { node: n } = p;
+  const [format, setFormat] = useDiffFormat();
+  const [split, setSplit] = useSplitSections();
+  const [copied, setCopied] = useState(false);
+  const kind = visualKind(n);
+
+  const copy = () => {
+    if (!n.path) return;
+    navigator.clipboard
+      .writeText(n.path)
+      .then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1200);
+      })
+      .catch(() => undefined);
+  };
+
+  const hasDiff = n.files.length > 0;
+  const fileSide = n.status === "removed" ? "base" : "head";
+
+  return (
+    <div className="detail">
+      <div className="detail-head">
+        <div className="dh-top">
+          <h2 className={`mono dh-name${n.status === "removed" ? " strike" : ""}`}>{n.name}</h2>
+          <span className="dh-actions">
+            <button type="button" className="btn icon" onClick={p.onToggleWide} aria-label="Toggle wide panel" title="Toggle wide panel">⇔</button>
+            <button type="button" className="btn icon" onClick={p.onClose} aria-label="Close panel (Esc)" title="Close (Esc)">✕</button>
+          </span>
+        </div>
+        <div className="dh-meta">
+          <span className={`tag tag-${kind}`}>{STATUS_LABEL[kind]}</span>
+          {n.type && <span className="badge-type">{n.type}</span>}
+          {p.pipeline && <span className="muted small">pipeline <b>{p.pipeline.name}</b></span>}
+          {n.external && <span className="muted small">not defined in this repo</span>}
+        </div>
+        {n.path && (
+          <div className="dh-path">
+            <span className="mono small path" title={n.path}>{n.path}</span>
+            <button type="button" className="link small" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
+          </div>
+        )}
+        {!n.external && (
+          <label className="viewed-check">
+            <input type="checkbox" checked={p.viewed} onChange={p.onToggleViewed} /> Mark as viewed
+          </label>
+        )}
+      </div>
+
+      <div className="detail-body">
+        {p.pipeline?.parseErrors && (
+          <div className="warn" role="alert">
+            <b>⚠ Parse error in pipeline {p.pipeline.name}</b>
+            {p.pipeline.parseErrors.base && <div className="mono small">base: {p.pipeline.parseErrors.base}</div>}
+            {p.pipeline.parseErrors.head && <div className="mono small">head: {p.pipeline.parseErrors.head}</div>}
+          </div>
+        )}
+
+        <ChangeSummary node={n} onSelect={p.onSelect} knownIds={new Set(p.byId.keys())} />
+
+        {p.threads.length > 0 && (
+          <div>
+            <div className="sec-head">
+              <h4>Comments <span className="count">{p.threads.length}</span></h4>
+              {p.threads.some((t) => t.isResolved) && <span className="muted small">{p.threads.filter((t) => t.isResolved).length} resolved</span>}
+            </div>
+            <ThreadList threads={p.threads} showPath={new Set(p.threads.map((t) => t.path)).size > 1} />
+          </div>
+        )}
+
+        {hasDiff ? (
+          <div>
+            <div className="sec-head">
+              <h4>File changes</h4>
+              <span className="sec-tools">
+                {n.files.some(hasSections) && <SplitToggle split={split} onChange={setSplit} />}
+                <FormatToggle format={format} onChange={setFormat} />
+              </span>
+            </div>
+            <DiffView files={n.files} format={format} split={split} />
+          </div>
+        ) : (
+          <div className="why">
+            {n.external ? (
+              <p>This is an external upstream: referenced by assets in the repo but not defined here.</p>
+            ) : n.impacted ? (
+              <>
+                <p>Not changed itself, but shown because it is downstream of a changed asset.</p>
+                <h4>Downstream of</h4>
+                <NodeList ids={p.changedAncestors} byId={p.byId} onSelect={p.onSelect} />
+              </>
+            ) : n.status === "unchanged" ? (
+              <p>Unchanged. Shown for context as a neighbour of a changed asset.</p>
+            ) : (
+              <p className="muted">No file diff available for this asset.</p>
+            )}
+            {n.path && !n.external && <FileViewer path={n.path} side={fileSide} />}
+          </div>
+        )}
+
+        <div className="two-col">
+          <div>
+            <h4>Upstream <span className="count">{p.upstream.length}</span></h4>
+            <NodeList ids={p.upstream} byId={p.byId} onSelect={p.onSelect} />
+          </div>
+          <div>
+            <h4>Downstream <span className="count">{p.downstream.length}</span></h4>
+            <NodeList ids={p.downstream} byId={p.byId} onSelect={p.onSelect} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

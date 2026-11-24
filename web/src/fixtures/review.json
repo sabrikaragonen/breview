@@ -1,0 +1,1300 @@
+{
+ "pr": {
+  "number": 1423,
+  "title": "Add refunds to revenue reporting and drop legacy coupons",
+  "url": "https://github.com/acme/data-platform/pull/1423",
+  "author": "mkaya",
+  "repo": "acme/data-platform",
+  "state": "open",
+  "body": "Ingests Shopify refunds, nets them out of `marts.daily_revenue`, converts order amounts to USD, and removes the legacy coupon models.",
+  "baseRef": "main",
+  "headRef": "feat/refunds-revenue",
+  "baseSha": "3f9c2b1d8e7a4c5b6a1f0e9d8c7b6a5f4e3d2c1b",
+  "headSha": "a8d41e7c0b9f3a2e1d6c5b4a39287160f5e4d3c2",
+  "mergeBaseSha": "3f9c2b1d8e7a4c5b6a1f0e9d8c7b6a5f4e3d2c1b"
+ },
+ "summary": {
+  "assets": {
+   "added": 3,
+   "removed": 2,
+   "modified": 8,
+   "impacted": 5
+  },
+  "filesChanged": 16
+ },
+ "pipelines": [
+  {
+   "id": "pipelines/ecommerce",
+   "name": "ecommerce",
+   "path": "pipelines/ecommerce",
+   "status": "modified",
+   "definitionFile": {
+    "path": "pipelines/ecommerce/pipeline.yml",
+    "status": "modified",
+    "patch": "diff --git a/pipelines/ecommerce/pipeline.yml b/pipelines/ecommerce/pipeline.yml\nindex ccccc20..ddddde0 100644\n--- a/pipelines/ecommerce/pipeline.yml\n+++ b/pipelines/ecommerce/pipeline.yml\n@@ -3,3 +3,8 @@\n start_date: \"2024-01-01\"\n default_connections:\n   google_cloud_platform: bq-prod\n+retries: 2\n+variables:\n+  fx_base_currency:\n+    type: string\n+    default: USD\n",
+    "binary": false,
+    "additions": 5,
+    "deletions": 0
+   }
+  },
+  {
+   "id": "pipelines/marketing",
+   "name": "marketing",
+   "path": "pipelines/marketing",
+   "status": "modified",
+   "parseErrors": {
+    "head": "assets/campaign_rollup.sql: failed to parse @bruin block: yaml: line 6: mapping values are not allowed in this context"
+   }
+  }
+ ],
+ "nodes": [
+  {
+   "id": "raw.customers",
+   "name": "raw.customers",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "ingestr",
+   "status": "unchanged",
+   "impacted": false,
+   "external": false,
+   "files": [],
+   "path": "pipelines/ecommerce/assets/raw/customers.asset.yml"
+  },
+  {
+   "id": "raw.orders",
+   "name": "raw.orders",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "ingestr",
+   "status": "modified",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/ecommerce/assets/raw/orders.asset.yml",
+     "status": "modified",
+     "patch": "diff --git a/pipelines/ecommerce/assets/raw/orders.asset.yml b/pipelines/ecommerce/assets/raw/orders.asset.yml\nindex ccccc2f..dddd149 100644\n--- a/pipelines/ecommerce/assets/raw/orders.asset.yml\n+++ b/pipelines/ecommerce/assets/raw/orders.asset.yml\n@@ -4,4 +4,6 @@\n   source_connection: shopify\n   source_table: orders\n   destination: bigquery\n-  incremental_strategy: replace\n+  incremental_strategy: merge\n+  incremental_key: updated_at\n+  primary_key: id\n",
+     "binary": false,
+     "additions": 3,
+     "deletions": 1
+    }
+   ],
+   "path": "pipelines/ecommerce/assets/raw/orders.asset.yml",
+   "changes": {
+    "fields": [
+     {
+      "field": "parameters.incremental_strategy",
+      "before": "replace",
+      "after": "merge"
+     },
+     {
+      "field": "parameters.incremental_key",
+      "before": null,
+      "after": "updated_at"
+     },
+     {
+      "field": "parameters.primary_key",
+      "before": null,
+      "after": "id"
+     }
+    ],
+    "columns": {
+     "added": [],
+     "removed": [],
+     "modified": []
+    },
+    "customChecks": {
+     "added": [],
+     "removed": [],
+     "modified": []
+    },
+    "upstreams": {
+     "added": [],
+     "removed": []
+    }
+   },
+   "before": {
+    "description": "",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 3,
+    "checks": 1,
+    "upstreams": [
+     "shopify.orders_webhook"
+    ]
+   },
+   "after": {
+    "description": "",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 3,
+    "checks": 1,
+    "upstreams": [
+     "shopify.orders_webhook"
+    ]
+   }
+  },
+  {
+   "id": "raw.order_items",
+   "name": "raw.order_items",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "ingestr",
+   "status": "unchanged",
+   "impacted": false,
+   "external": false,
+   "files": [],
+   "path": "pipelines/ecommerce/assets/raw/order_items.asset.yml"
+  },
+  {
+   "id": "raw.products",
+   "name": "raw.products",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "ingestr",
+   "status": "unchanged",
+   "impacted": false,
+   "external": false,
+   "files": [],
+   "path": "pipelines/ecommerce/assets/raw/products.asset.yml"
+  },
+  {
+   "id": "raw.refunds",
+   "name": "raw.refunds",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "ingestr",
+   "status": "added",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/ecommerce/assets/raw/refunds.asset.yml",
+     "status": "added",
+     "patch": "diff --git a/pipelines/ecommerce/assets/raw/refunds.asset.yml b/pipelines/ecommerce/assets/raw/refunds.asset.yml\nnew file mode 100644\nindex 0000000..aaaaa30\n--- /dev/null\n+++ b/pipelines/ecommerce/assets/raw/refunds.asset.yml\n@@ -0,0 +1,6 @@\n+name: raw.refunds\n+type: ingestr\n+parameters:\n+  source_connection: shopify\n+  source_table: refunds\n+  destination: bigquery\n",
+     "binary": false,
+     "additions": 6,
+     "deletions": 0
+    }
+   ],
+   "path": "pipelines/ecommerce/assets/raw/refunds.asset.yml",
+   "after": {
+    "description": "Shopify refunds, loaded via ingestr",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "",
+    "columns": 0,
+    "checks": 0,
+    "upstreams": []
+   }
+  },
+  {
+   "id": "staging.customers",
+   "name": "staging.customers",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "modified",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/ecommerce/assets/staging/customers.sql",
+     "status": "modified",
+     "patch": "diff --git a/pipelines/ecommerce/assets/staging/customers.sql b/pipelines/ecommerce/assets/staging/customers.sql\nindex ccccc30..dddd150 100644\n--- a/pipelines/ecommerce/assets/staging/customers.sql\n+++ b/pipelines/ecommerce/assets/staging/customers.sql\n@@ -3,22 +3,31 @@\n type: bq.sql\n materialization:\n   type: table\n-description: Cleaned customer records\n+  strategy: merge\n+description: Cleaned customer records with country and marketing consent\n columns:\n   - name: customer_id\n     type: string\n+    primary_key: true\n     checks:\n       - name: not_null\n       - name: unique\n   - name: email\n     type: string\n+    checks:\n+      - name: not_null\n+  - name: country_code\n+    type: string\n+    description: ISO 3166-1 alpha-2\n   - name: created_at\n     type: timestamp\n @bruin */\n \n SELECT\n   CAST(id AS STRING) AS customer_id,\n-  LOWER(email) AS email,\n+  LOWER(TRIM(email)) AS email,\n+  UPPER(country) AS country_code,\n   created_at\n FROM raw.customers\n WHERE email IS NOT NULL\n+  AND deleted_at IS NULL\n",
+     "binary": false,
+     "additions": 11,
+     "deletions": 2,
+     "sections": [
+      {
+       "kind": "code",
+       "patch": "diff --git a/pipelines/ecommerce/assets/staging/customers.sql b/pipelines/ecommerce/assets/staging/customers.sql\nindex ccccc30..dddd150 100644\n--- a/pipelines/ecommerce/assets/staging/customers.sql\n+++ b/pipelines/ecommerce/assets/staging/customers.sql\n@@ -18,7 +18,9 @@\n \n SELECT\n   CAST(id AS STRING) AS customer_id,\n-  LOWER(email) AS email,\n+  LOWER(TRIM(email)) AS email,\n+  UPPER(country) AS country_code,\n   created_at\n FROM raw.customers\n WHERE email IS NOT NULL\n+  AND deleted_at IS NULL\n",
+       "additions": 3,
+       "deletions": 1
+      },
+      {
+       "kind": "definition",
+       "patch": "diff --git a/pipelines/ecommerce/assets/staging/customers.sql b/pipelines/ecommerce/assets/staging/customers.sql\nindex ccccc30..dddd150 100644\n--- a/pipelines/ecommerce/assets/staging/customers.sql\n+++ b/pipelines/ecommerce/assets/staging/customers.sql\n@@ -3,15 +3,22 @@\n type: bq.sql\n materialization:\n   type: table\n-description: Cleaned customer records\n+  strategy: merge\n+description: Cleaned customer records with country and marketing consent\n columns:\n   - name: customer_id\n     type: string\n+    primary_key: true\n     checks:\n       - name: not_null\n       - name: unique\n   - name: email\n     type: string\n+    checks:\n+      - name: not_null\n+  - name: country_code\n+    type: string\n+    description: ISO 3166-1 alpha-2\n   - name: created_at\n     type: timestamp\n @bruin */\n",
+       "additions": 8,
+       "deletions": 1
+      }
+     ]
+    }
+   ],
+   "path": "pipelines/ecommerce/assets/staging/customers.sql",
+   "changes": {
+    "fields": [
+     {
+      "field": "description",
+      "before": "Cleaned customer records",
+      "after": "Cleaned customer records with country and marketing consent"
+     },
+     {
+      "field": "materialization",
+      "before": "table",
+      "after": "table / merge"
+     }
+    ],
+    "columns": {
+     "added": [
+      {
+       "name": "country_code",
+       "type": "string",
+       "description": "ISO 3166-1 alpha-2",
+       "checks": []
+      }
+     ],
+     "removed": [],
+     "modified": [
+      {
+       "name": "customer_id",
+       "fields": [
+        {
+         "field": "primary_key",
+         "before": false,
+         "after": true
+        }
+       ]
+      },
+      {
+       "name": "email",
+       "fields": [
+        {
+         "field": "checks",
+         "before": [],
+         "after": [
+          "not_null"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "customChecks": {
+     "added": [],
+     "removed": [],
+     "modified": []
+    },
+    "upstreams": {
+     "added": [],
+     "removed": []
+    }
+   },
+   "before": {
+    "description": "Cleaned customer records",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 3,
+    "checks": 1,
+    "upstreams": [
+     "raw.customers"
+    ]
+   },
+   "after": {
+    "description": "Cleaned customer records with country and marketing consent",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 3,
+    "checks": 1,
+    "upstreams": [
+     "raw.customers"
+    ]
+   }
+  },
+  {
+   "id": "staging.orders",
+   "name": "staging.orders",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "modified",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/ecommerce/assets/staging/orders.sql",
+     "status": "modified",
+     "patch": "diff --git a/pipelines/ecommerce/assets/staging/orders.sql b/pipelines/ecommerce/assets/staging/orders.sql\nindex ccccc2d..dddd13b 100644\n--- a/pipelines/ecommerce/assets/staging/orders.sql\n+++ b/pipelines/ecommerce/assets/staging/orders.sql\n@@ -8,6 +8,7 @@\n depends:\n   - raw.orders\n   - raw.order_items\n+  - fx.rates\n @bruin */\n \n SELECT\n@@ -15,8 +16,10 @@\n   o.customer_id,\n   DATE(o.created_at) AS order_date,\n   SUM(i.quantity * i.unit_price) AS gross_amount,\n+  SUM(i.quantity * i.unit_price) * COALESCE(fx.rate_to_usd, 1) AS gross_amount_usd,\n   o.currency\n FROM raw.orders o\n JOIN raw.order_items i ON i.order_id = o.id\n+LEFT JOIN fx.rates fx ON fx.currency = o.currency AND fx.rate_date = DATE(o.created_at)\n WHERE DATE(o.created_at) BETWEEN '{{ start_date }}' AND '{{ end_date }}'\n-GROUP BY 1, 2, 3, 5\n+GROUP BY o.id, o.customer_id, DATE(o.created_at), o.currency, fx.rate_to_usd\n",
+     "binary": false,
+     "additions": 4,
+     "deletions": 1,
+     "sections": [
+      {
+       "kind": "code",
+       "patch": "diff --git a/pipelines/ecommerce/assets/staging/orders.sql b/pipelines/ecommerce/assets/staging/orders.sql\nindex ccccc2d..dddd13b 100644\n--- a/pipelines/ecommerce/assets/staging/orders.sql\n+++ b/pipelines/ecommerce/assets/staging/orders.sql\n@@ -15,8 +15,10 @@\n   o.customer_id,\n   DATE(o.created_at) AS order_date,\n   SUM(i.quantity * i.unit_price) AS gross_amount,\n+  SUM(i.quantity * i.unit_price) * COALESCE(fx.rate_to_usd, 1) AS gross_amount_usd,\n   o.currency\n FROM raw.orders o\n JOIN raw.order_items i ON i.order_id = o.id\n+LEFT JOIN fx.rates fx ON fx.currency = o.currency AND fx.rate_date = DATE(o.created_at)\n WHERE DATE(o.created_at) BETWEEN '{{ start_date }}' AND '{{ end_date }}'\n-GROUP BY 1, 2, 3, 5\n+GROUP BY o.id, o.customer_id, DATE(o.created_at), o.currency, fx.rate_to_usd\n",
+       "additions": 3,
+       "deletions": 1
+      },
+      {
+       "kind": "definition",
+       "patch": "diff --git a/pipelines/ecommerce/assets/staging/orders.sql b/pipelines/ecommerce/assets/staging/orders.sql\nindex ccccc2d..dddd13b 100644\n--- a/pipelines/ecommerce/assets/staging/orders.sql\n+++ b/pipelines/ecommerce/assets/staging/orders.sql\n@@ -8,6 +8,7 @@\n depends:\n   - raw.orders\n   - raw.order_items\n+  - fx.rates\n @bruin */\n \n SELECT\n",
+       "additions": 1,
+       "deletions": 0
+      }
+     ]
+    }
+   ],
+   "path": "pipelines/ecommerce/assets/staging/orders.sql",
+   "changes": {
+    "fields": [],
+    "columns": {
+     "added": [
+      {
+       "name": "gross_amount_usd",
+       "type": "float",
+       "description": "",
+       "checks": []
+      }
+     ],
+     "removed": [],
+     "modified": []
+    },
+    "customChecks": {
+     "added": [],
+     "removed": [],
+     "modified": []
+    },
+    "upstreams": {
+     "added": [
+      "fx.rates"
+     ],
+     "removed": []
+    }
+   },
+   "before": {
+    "description": "",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 3,
+    "checks": 1,
+    "upstreams": [
+     "raw.orders",
+     "raw.order_items"
+    ]
+   },
+   "after": {
+    "description": "",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 3,
+    "checks": 1,
+    "upstreams": [
+     "raw.orders",
+     "raw.order_items",
+     "fx.rates"
+    ]
+   }
+  },
+  {
+   "id": "staging.order_items",
+   "name": "staging.order_items",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "unchanged",
+   "impacted": false,
+   "external": false,
+   "files": [],
+   "path": "pipelines/ecommerce/assets/staging/order_items.sql"
+  },
+  {
+   "id": "staging.products",
+   "name": "staging.products",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "unchanged",
+   "impacted": false,
+   "external": false,
+   "files": [],
+   "path": "pipelines/ecommerce/assets/staging/products.sql"
+  },
+  {
+   "id": "staging.refunds",
+   "name": "staging.refunds",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "added",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/ecommerce/assets/staging/refunds.sql",
+     "status": "added",
+     "patch": "diff --git a/pipelines/ecommerce/assets/staging/refunds.sql b/pipelines/ecommerce/assets/staging/refunds.sql\nnew file mode 100644\nindex 0000000..aaaaa2e\n--- /dev/null\n+++ b/pipelines/ecommerce/assets/staging/refunds.sql\n@@ -0,0 +1,26 @@\n+/* @bruin\n+name: staging.refunds\n+type: bq.sql\n+materialization:\n+  type: table\n+  strategy: delete+insert\n+  incremental_key: order_date\n+depends:\n+  - raw.refunds\n+  - fx.rates\n+columns:\n+  - name: refund_id\n+    type: string\n+    checks:\n+      - name: unique\n+  - name: refund_amount_usd\n+    type: float\n+@bruin */\n+\n+SELECT\n+  r.id AS refund_id,\n+  r.order_id,\n+  DATE(r.created_at) AS order_date,\n+  r.amount * COALESCE(fx.rate_to_usd, 1) AS refund_amount_usd\n+FROM raw.refunds r\n+LEFT JOIN fx.rates fx ON fx.currency = r.currency AND fx.rate_date = DATE(r.created_at)\n",
+     "binary": false,
+     "additions": 26,
+     "deletions": 0
+    }
+   ],
+   "path": "pipelines/ecommerce/assets/staging/refunds.sql",
+   "after": {
+    "description": "Refunds converted to USD",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table / delete+insert",
+    "columns": 2,
+    "checks": 1,
+    "upstreams": [
+     "raw.refunds",
+     "fx.rates"
+    ]
+   }
+  },
+  {
+   "id": "staging.legacy_coupons",
+   "name": "staging.legacy_coupons",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "removed",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/ecommerce/assets/staging/legacy_coupons.sql",
+     "status": "removed",
+     "patch": "diff --git a/pipelines/ecommerce/assets/staging/legacy_coupons.sql b/pipelines/ecommerce/assets/staging/legacy_coupons.sql\ndeleted file mode 100644\nindex bbbbb35..0000000\n--- a/pipelines/ecommerce/assets/staging/legacy_coupons.sql\n+++ /dev/null\n@@ -1,12 +0,0 @@\n-/* @bruin\n-name: staging.legacy_coupons\n-type: bq.sql\n-materialization:\n-  type: table\n-depends:\n-  - raw.orders\n-@bruin */\n-\n-SELECT id AS order_id, coupon_code, discount_amount\n-FROM raw.orders\n-WHERE coupon_code IS NOT NULL\n",
+     "binary": false,
+     "additions": 0,
+     "deletions": 12
+    }
+   ],
+   "path": "pipelines/ecommerce/assets/staging/legacy_coupons.sql",
+   "before": {
+    "description": "Legacy coupon redemptions (superseded by refunds work)",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 0,
+    "checks": 0,
+    "upstreams": [
+     "raw.orders"
+    ]
+   }
+  },
+  {
+   "id": "staging.sessions",
+   "name": "staging.sessions",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "modified",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/ecommerce/assets/staging/sessions.sql",
+     "status": "modified",
+     "binary": false,
+     "additions": 5,
+     "deletions": 1,
+     "patch": "diff --git a/pipelines/ecommerce/assets/staging/sessions.sql b/pipelines/ecommerce/assets/staging/sessions.sql\nindex ccccc11..dddd122 100644\n--- a/pipelines/ecommerce/assets/staging/sessions.sql\n+++ b/pipelines/ecommerce/assets/staging/sessions.sql\n@@ -2,13 +2,17 @@\n name: staging.sessions\n type: bq.sql\n-description: Web sessions\n+description: Web sessions, one row per GA4 session\n+owner: growth-analytics@acme.io\n depends:\n   - ga4.events\n columns:\n   - name: session_id\n     type: string\n+    primary_key: true\n+    checks:\n+      - name: not_null\n @bruin */\n \n SELECT\n   session_id,\n   user_pseudo_id,\n",
+     "sections": [
+      {
+       "kind": "definition",
+       "patch": "diff --git a/pipelines/ecommerce/assets/staging/sessions.sql b/pipelines/ecommerce/assets/staging/sessions.sql\nindex ccccc11..dddd122 100644\n--- a/pipelines/ecommerce/assets/staging/sessions.sql\n+++ b/pipelines/ecommerce/assets/staging/sessions.sql\n@@ -2,11 +2,15 @@\n name: staging.sessions\n type: bq.sql\n-description: Web sessions\n+description: Web sessions, one row per GA4 session\n+owner: growth-analytics@acme.io\n depends:\n   - ga4.events\n columns:\n   - name: session_id\n     type: string\n+    primary_key: true\n+    checks:\n+      - name: not_null\n @bruin */\n \n SELECT\n",
+       "additions": 5,
+       "deletions": 1
+      }
+     ]
+    }
+   ],
+   "path": "pipelines/ecommerce/assets/staging/sessions.sql",
+   "changes": {
+    "fields": [
+     {
+      "field": "description",
+      "before": "Web sessions",
+      "after": "Web sessions, one row per GA4 session"
+     },
+     {
+      "field": "owner",
+      "before": null,
+      "after": "growth-analytics@acme.io"
+     }
+    ],
+    "columns": {
+     "added": [],
+     "removed": [],
+     "modified": [
+      {
+       "name": "session_id",
+       "fields": [
+        {
+         "field": "primary_key",
+         "before": false,
+         "after": true
+        }
+       ]
+      }
+     ]
+    },
+    "customChecks": {
+     "added": [],
+     "removed": [],
+     "modified": []
+    },
+    "upstreams": {
+     "added": [],
+     "removed": []
+    }
+   },
+   "before": {
+    "description": "Web sessions",
+    "connection": "bq-prod",
+    "owner": "",
+    "materialization": "table",
+    "columns": 4,
+    "checks": 0,
+    "upstreams": [
+     "ga4.events"
+    ]
+   },
+   "after": {
+    "description": "Web sessions, one row per GA4 session",
+    "connection": "bq-prod",
+    "owner": "growth-analytics@acme.io",
+    "materialization": "table",
+    "columns": 4,
+    "checks": 1,
+    "upstreams": [
+     "ga4.events"
+    ]
+   }
+  },
+  {
+   "id": "marts.customer_ltv",
+   "name": "marts.customer_ltv",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "unchanged",
+   "impacted": true,
+   "external": false,
+   "files": [],
+   "path": "pipelines/ecommerce/assets/marts/customer_ltv.sql"
+  },
+  {
+   "id": "marts.daily_revenue",
+   "name": "marts.daily_revenue",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "modified",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/ecommerce/assets/marts/daily_revenue.sql",
+     "status": "modified",
+     "patch": "diff --git a/pipelines/ecommerce/assets/marts/daily_revenue.sql b/pipelines/ecommerce/assets/marts/daily_revenue.sql\nindex ccccc32..dddd15e 100644\n--- a/pipelines/ecommerce/assets/marts/daily_revenue.sql\n+++ b/pipelines/ecommerce/assets/marts/daily_revenue.sql\n@@ -6,27 +6,37 @@\n   strategy: merge\n depends:\n   - staging.orders\n-  - staging.legacy_coupons\n+  - staging.refunds\n columns:\n   - name: order_date\n     type: date\n     primary_key: true\n   - name: revenue\n     type: float\n+    description: Gross revenue in USD, net of refunds\n     checks:\n       - name: not_null\n-  - name: discounts\n+      - name: non_negative\n+  - name: refunds\n     type: float\n custom_checks:\n   - name: revenue is positive\n     query: SELECT COUNT(*) FROM marts.daily_revenue WHERE revenue < 0\n     value: 0\n+  - name: no gaps in dates\n+    query: SELECT COUNT(*) FROM marts.daily_revenue WHERE order_date IS NULL\n+    value: 0\n @bruin */\n \n+WITH refunds AS (\n+  SELECT order_date, SUM(refund_amount_usd) AS refunds\n+  FROM staging.refunds\n+  GROUP BY 1\n+)\n SELECT\n   o.order_date,\n-  SUM(o.gross_amount) AS revenue,\n-  SUM(c.discount_amount) AS discounts\n+  SUM(o.gross_amount_usd) - COALESCE(MAX(r.refunds), 0) AS revenue,\n+  COALESCE(MAX(r.refunds), 0) AS refunds\n FROM staging.orders o\n-LEFT JOIN staging.legacy_coupons c USING (order_id)\n+LEFT JOIN refunds r USING (order_date)\n GROUP BY 1\n",
+     "binary": false,
+     "additions": 15,
+     "deletions": 5,
+     "sections": [
+      {
+       "kind": "code",
+       "patch": "diff --git a/pipelines/ecommerce/assets/marts/daily_revenue.sql b/pipelines/ecommerce/assets/marts/daily_revenue.sql\nindex ccccc32..dddd15e 100644\n--- a/pipelines/ecommerce/assets/marts/daily_revenue.sql\n+++ b/pipelines/ecommerce/assets/marts/daily_revenue.sql\n@@ -23,10 +23,15 @@\n     value: 0\n @bruin */\n \n+WITH refunds AS (\n+  SELECT order_date, SUM(refund_amount_usd) AS refunds\n+  FROM staging.refunds\n+  GROUP BY 1\n+)\n SELECT\n   o.order_date,\n-  SUM(o.gross_amount) AS revenue,\n-  SUM(c.discount_amount) AS discounts\n+  SUM(o.gross_amount_usd) - COALESCE(MAX(r.refunds), 0) AS revenue,\n+  COALESCE(MAX(r.refunds), 0) AS refunds\n FROM staging.orders o\n-LEFT JOIN staging.legacy_coupons c USING (order_id)\n+LEFT JOIN refunds r USING (order_date)\n GROUP BY 1\n",
+       "additions": 8,
+       "deletions": 3
+      },
+      {
+       "kind": "definition",
+       "patch": "diff --git a/pipelines/ecommerce/assets/marts/daily_revenue.sql b/pipelines/ecommerce/assets/marts/daily_revenue.sql\nindex ccccc32..dddd15e 100644\n--- a/pipelines/ecommerce/assets/marts/daily_revenue.sql\n+++ b/pipelines/ecommerce/assets/marts/daily_revenue.sql\n@@ -6,21 +6,26 @@\n   strategy: merge\n depends:\n   - staging.orders\n-  - staging.legacy_coupons\n+  - staging.refunds\n columns:\n   - name: order_date\n     type: date\n     primary_key: true\n   - name: revenue\n     type: float\n+    description: Gross revenue in USD, net of refunds\n     checks:\n       - name: not_null\n-  - name: discounts\n+      - name: non_negative\n+  - name: refunds\n     type: float\n custom_checks:\n   - name: revenue is positive\n     query: SELECT COUNT(*) FROM marts.daily_revenue WHERE revenue < 0\n     value: 0\n+  - name: no gaps in dates\n+    query: SELECT COUNT(*) FROM marts.daily_revenue WHERE order_date IS NULL\n+    value: 0\n @bruin */\n \n SELECT\n",
+       "additions": 7,
+       "deletions": 2
+      }
+     ]
+    }
+   ],
+   "path": "pipelines/ecommerce/assets/marts/daily_revenue.sql",
+   "changes": {
+    "fields": [],
+    "columns": {
+     "added": [
+      {
+       "name": "refunds",
+       "type": "float",
+       "description": "",
+       "checks": []
+      }
+     ],
+     "removed": [
+      {
+       "name": "discounts",
+       "type": "float",
+       "description": "",
+       "checks": []
+      }
+     ],
+     "modified": [
+      {
+       "name": "revenue",
+       "fields": [
+        {
+         "field": "description",
+         "before": "",
+         "after": "Gross revenue in USD, net of refunds"
+        },
+        {
+         "field": "checks",
+         "before": [
+          "not_null"
+         ],
+         "after": [
+          "not_null",
+          "non_negative"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "customChecks": {
+     "added": [
+      "no gaps in dates"
+     ],
+     "removed": [],
+     "modified": []
+    },
+    "upstreams": {
+     "added": [
+      "staging.refunds"
+     ],
+     "removed": [
+      "staging.legacy_coupons"
+     ]
+    }
+   },
+   "before": {
+    "description": "",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 3,
+    "checks": 1,
+    "upstreams": [
+     "staging.orders",
+     "staging.legacy_coupons"
+    ]
+   },
+   "after": {
+    "description": "",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 3,
+    "checks": 1,
+    "upstreams": [
+     "staging.orders",
+     "staging.refunds"
+    ]
+   }
+  },
+  {
+   "id": "marts.order_facts",
+   "name": "marts.order_facts",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "modified",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/ecommerce/assets/marts/order_facts.sql",
+     "status": "modified",
+     "patch": "diff --git a/pipelines/ecommerce/assets/marts/order_facts.sql b/pipelines/ecommerce/assets/marts/order_facts.sql\nindex ccccc30..dddd150 100644\n--- a/pipelines/ecommerce/assets/marts/order_facts.sql\n+++ b/pipelines/ecommerce/assets/marts/order_facts.sql\n@@ -8,6 +8,6 @@\n   - staging.customers\n @bruin */\n \n-SELECT o.order_id, o.order_date, o.gross_amount, c.email\n+SELECT o.order_id, o.order_date, o.gross_amount_usd, c.email, c.country_code\n FROM staging.orders o\n JOIN staging.customers c USING (customer_id)\n",
+     "binary": false,
+     "additions": 1,
+     "deletions": 1,
+     "sections": [
+      {
+       "kind": "code",
+       "patch": "diff --git a/pipelines/ecommerce/assets/marts/order_facts.sql b/pipelines/ecommerce/assets/marts/order_facts.sql\nindex ccccc30..dddd150 100644\n--- a/pipelines/ecommerce/assets/marts/order_facts.sql\n+++ b/pipelines/ecommerce/assets/marts/order_facts.sql\n@@ -8,6 +8,6 @@\n   - staging.customers\n @bruin */\n \n-SELECT o.order_id, o.order_date, o.gross_amount, c.email\n+SELECT o.order_id, o.order_date, o.gross_amount_usd, c.email, c.country_code\n FROM staging.orders o\n JOIN staging.customers c USING (customer_id)\n",
+       "additions": 1,
+       "deletions": 1
+      }
+     ]
+    }
+   ],
+   "path": "pipelines/ecommerce/assets/marts/order_facts.sql",
+   "changes": {
+    "fields": [],
+    "columns": {
+     "added": [
+      {
+       "name": "country_code",
+       "type": "string",
+       "description": "",
+       "checks": []
+      }
+     ],
+     "removed": [
+      {
+       "name": "gross_amount",
+       "type": "float",
+       "description": "",
+       "checks": []
+      }
+     ],
+     "modified": []
+    },
+    "customChecks": {
+     "added": [],
+     "removed": [],
+     "modified": []
+    },
+    "upstreams": {
+     "added": [],
+     "removed": []
+    }
+   },
+   "before": {
+    "description": "",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 3,
+    "checks": 1,
+    "upstreams": [
+     "staging.orders",
+     "staging.customers"
+    ]
+   },
+   "after": {
+    "description": "",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 3,
+    "checks": 1,
+    "upstreams": [
+     "staging.orders",
+     "staging.customers"
+    ]
+   }
+  },
+  {
+   "id": "marts.refund_rate",
+   "name": "marts.refund_rate",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "added",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/ecommerce/assets/marts/refund_rate.sql",
+     "status": "added",
+     "patch": "diff --git a/pipelines/ecommerce/assets/marts/refund_rate.sql b/pipelines/ecommerce/assets/marts/refund_rate.sql\nnew file mode 100644\nindex 0000000..aaaaa30\n--- /dev/null\n+++ b/pipelines/ecommerce/assets/marts/refund_rate.sql\n@@ -0,0 +1,11 @@\n+/* @bruin\n+name: marts.refund_rate\n+type: bq.sql\n+materialization:\n+  type: view\n+depends:\n+  - marts.daily_revenue\n+@bruin */\n+\n+SELECT order_date, SAFE_DIVIDE(refunds, revenue + refunds) AS refund_rate\n+FROM marts.daily_revenue\n",
+     "binary": false,
+     "additions": 11,
+     "deletions": 0
+    }
+   ],
+   "path": "pipelines/ecommerce/assets/marts/refund_rate.sql",
+   "after": {
+    "description": "Daily refund rate",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "view",
+    "columns": 0,
+    "checks": 0,
+    "upstreams": [
+     "marts.daily_revenue"
+    ]
+   }
+  },
+  {
+   "id": "marts.coupon_usage",
+   "name": "marts.coupon_usage",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "removed",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/ecommerce/assets/marts/coupon_usage.sql",
+     "status": "removed",
+     "patch": "diff --git a/pipelines/ecommerce/assets/marts/coupon_usage.sql b/pipelines/ecommerce/assets/marts/coupon_usage.sql\ndeleted file mode 100644\nindex bbbbb31..0000000\n--- a/pipelines/ecommerce/assets/marts/coupon_usage.sql\n+++ /dev/null\n@@ -1,12 +0,0 @@\n-/* @bruin\n-name: marts.coupon_usage\n-type: bq.sql\n-materialization:\n-  type: view\n-depends:\n-  - staging.legacy_coupons\n-@bruin */\n-\n-SELECT coupon_code, COUNT(*) AS uses, SUM(discount_amount) AS total_discount\n-FROM staging.legacy_coupons\n-GROUP BY 1\n",
+     "binary": false,
+     "additions": 0,
+     "deletions": 12
+    }
+   ],
+   "path": "pipelines/ecommerce/assets/marts/coupon_usage.sql",
+   "before": {
+    "description": "Coupon usage by code",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "view",
+    "columns": 0,
+    "checks": 0,
+    "upstreams": [
+     "staging.legacy_coupons"
+    ]
+   }
+  },
+  {
+   "id": "marts.product_performance",
+   "name": "marts.product_performance",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "unchanged",
+   "impacted": false,
+   "external": false,
+   "files": [],
+   "path": "pipelines/ecommerce/assets/marts/product_performance.sql"
+  },
+  {
+   "id": "marts.cohort_retention",
+   "name": "marts.cohort_retention",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "unchanged",
+   "impacted": true,
+   "external": false,
+   "files": [],
+   "path": "pipelines/ecommerce/assets/marts/cohort_retention.sql"
+  },
+  {
+   "id": "marts.exec_dashboard",
+   "name": "marts.exec_dashboard",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "python",
+   "status": "modified",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/ecommerce/assets/marts/exec_dashboard.py",
+     "status": "modified",
+     "binary": false,
+     "additions": 7,
+     "deletions": 2,
+     "patch": "diff --git a/pipelines/ecommerce/assets/marts/exec_dashboard.py b/pipelines/ecommerce/assets/marts/exec_dashboard.py\nindex ccccc77..dddd788 100644\n--- a/pipelines/ecommerce/assets/marts/exec_dashboard.py\n+++ b/pipelines/ecommerce/assets/marts/exec_dashboard.py\n@@ -1,17 +1,22 @@\n \"\"\"@bruin\n name: marts.exec_dashboard\n type: python\n-description: Executive KPI dashboard feed\n+description: Executive KPI dashboard feed (revenue net of refunds)\n depends:\n   - marts.daily_revenue\n   - marts.customer_ltv\n   - marts.product_performance\n+secrets:\n+  - key: slack_webhook\n @bruin\"\"\"\n \n import pandas as pd\n \n \n def materialize():\n     revenue = pd.read_gbq(\"SELECT * FROM marts.daily_revenue\")\n     ltv = pd.read_gbq(\"SELECT * FROM marts.customer_ltv\")\n-    return revenue.merge(ltv, how=\"left\")\n+    refunds = revenue[\"refunds\"].fillna(0)\n+    revenue[\"net_revenue\"] = revenue[\"revenue\"] - refunds\n+    merged = revenue.merge(ltv, how=\"left\")\n+    return merged.sort_values(\"order_date\")\n",
+     "sections": [
+      {
+       "kind": "code",
+       "patch": "diff --git a/pipelines/ecommerce/assets/marts/exec_dashboard.py b/pipelines/ecommerce/assets/marts/exec_dashboard.py\nindex ccccc77..dddd788 100644\n--- a/pipelines/ecommerce/assets/marts/exec_dashboard.py\n+++ b/pipelines/ecommerce/assets/marts/exec_dashboard.py\n@@ -14,4 +14,7 @@\n def materialize():\n     revenue = pd.read_gbq(\"SELECT * FROM marts.daily_revenue\")\n     ltv = pd.read_gbq(\"SELECT * FROM marts.customer_ltv\")\n-    return revenue.merge(ltv, how=\"left\")\n+    refunds = revenue[\"refunds\"].fillna(0)\n+    revenue[\"net_revenue\"] = revenue[\"revenue\"] - refunds\n+    merged = revenue.merge(ltv, how=\"left\")\n+    return merged.sort_values(\"order_date\")\n",
+       "additions": 4,
+       "deletions": 1
+      },
+      {
+       "kind": "definition",
+       "patch": "diff --git a/pipelines/ecommerce/assets/marts/exec_dashboard.py b/pipelines/ecommerce/assets/marts/exec_dashboard.py\nindex ccccc77..dddd788 100644\n--- a/pipelines/ecommerce/assets/marts/exec_dashboard.py\n+++ b/pipelines/ecommerce/assets/marts/exec_dashboard.py\n@@ -1,11 +1,13 @@\n \"\"\"@bruin\n name: marts.exec_dashboard\n type: python\n-description: Executive KPI dashboard feed\n+description: Executive KPI dashboard feed (revenue net of refunds)\n depends:\n   - marts.daily_revenue\n   - marts.customer_ltv\n   - marts.product_performance\n+secrets:\n+  - key: slack_webhook\n @bruin\"\"\"\n \n import pandas as pd\n",
+       "additions": 3,
+       "deletions": 1
+      }
+     ]
+    }
+   ],
+   "path": "pipelines/ecommerce/assets/marts/exec_dashboard.py",
+   "changes": {
+    "fields": [
+     {
+      "field": "description",
+      "before": "Executive KPI dashboard feed",
+      "after": "Executive KPI dashboard feed (revenue net of refunds)"
+     }
+    ],
+    "columns": {
+     "added": [],
+     "removed": [],
+     "modified": []
+    },
+    "customChecks": {
+     "added": [],
+     "removed": [],
+     "modified": []
+    },
+    "upstreams": {
+     "added": [],
+     "removed": []
+    }
+   }
+  },
+  {
+   "id": "marts.attribution",
+   "name": "marts.attribution",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "unchanged",
+   "impacted": true,
+   "external": false,
+   "files": [],
+   "path": "pipelines/ecommerce/assets/marts/attribution.sql"
+  },
+  {
+   "id": "marts.unused_dim",
+   "name": "marts.unused_dim",
+   "pipelineId": "pipelines/ecommerce",
+   "type": "bq.sql",
+   "status": "unchanged",
+   "impacted": false,
+   "external": false,
+   "files": [],
+   "path": "pipelines/ecommerce/assets/marts/unused_dim.sql"
+  },
+  {
+   "id": "marketing.campaigns",
+   "name": "marketing.campaigns",
+   "pipelineId": "pipelines/marketing",
+   "type": "ingestr",
+   "status": "unchanged",
+   "impacted": false,
+   "external": false,
+   "files": [],
+   "path": "pipelines/marketing/assets/marketing/campaigns.asset.yml"
+  },
+  {
+   "id": "marketing.spend_daily",
+   "name": "marketing.spend_daily",
+   "pipelineId": "pipelines/marketing",
+   "type": "bq.sql",
+   "status": "modified",
+   "impacted": false,
+   "external": false,
+   "files": [
+    {
+     "path": "pipelines/marketing/assets/spend_daily.sql",
+     "status": "modified",
+     "patch": "diff --git a/pipelines/marketing/assets/spend_daily.sql b/pipelines/marketing/assets/spend_daily.sql\nindex ccccc2a..dddd126 100644\n--- a/pipelines/marketing/assets/spend_daily.sql\n+++ b/pipelines/marketing/assets/spend_daily.sql\n@@ -7,6 +7,7 @@\n   - marketing.campaigns\n @bruin */\n \n-SELECT date, channel, SUM(cost) AS spend\n+SELECT date, channel, SUM(cost_micros) / 1e6 AS spend\n FROM marketing.campaigns\n+WHERE status != 'PAUSED'\n GROUP BY 1, 2\n",
+     "binary": false,
+     "additions": 2,
+     "deletions": 1,
+     "sections": [
+      {
+       "kind": "code",
+       "patch": "diff --git a/pipelines/marketing/assets/spend_daily.sql b/pipelines/marketing/assets/spend_daily.sql\nindex ccccc2a..dddd126 100644\n--- a/pipelines/marketing/assets/spend_daily.sql\n+++ b/pipelines/marketing/assets/spend_daily.sql\n@@ -7,6 +7,7 @@\n   - marketing.campaigns\n @bruin */\n \n-SELECT date, channel, SUM(cost) AS spend\n+SELECT date, channel, SUM(cost_micros) / 1e6 AS spend\n FROM marketing.campaigns\n+WHERE status != 'PAUSED'\n GROUP BY 1, 2\n",
+       "additions": 2,
+       "deletions": 1
+      }
+     ]
+    }
+   ],
+   "path": "pipelines/marketing/assets/spend_daily.sql",
+   "changes": {
+    "fields": [],
+    "columns": {
+     "added": [],
+     "removed": [],
+     "modified": []
+    },
+    "customChecks": {
+     "added": [],
+     "removed": [],
+     "modified": []
+    },
+    "upstreams": {
+     "added": [],
+     "removed": []
+    }
+   },
+   "before": {
+    "description": "",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 3,
+    "checks": 1,
+    "upstreams": [
+     "marketing.campaigns"
+    ]
+   },
+   "after": {
+    "description": "",
+    "connection": "bq-prod",
+    "owner": "data-eng@acme.io",
+    "materialization": "table",
+    "columns": 3,
+    "checks": 1,
+    "upstreams": [
+     "marketing.campaigns"
+    ]
+   }
+  },
+  {
+   "id": "marketing.roas",
+   "name": "marketing.roas",
+   "pipelineId": "pipelines/marketing",
+   "type": "bq.sql",
+   "status": "unchanged",
+   "impacted": true,
+   "external": false,
+   "files": [],
+   "path": "pipelines/marketing/assets/marketing/roas.sql"
+  },
+  {
+   "id": "marketing.channel_mix",
+   "name": "marketing.channel_mix",
+   "pipelineId": "pipelines/marketing",
+   "type": "bq.sql",
+   "status": "unchanged",
+   "impacted": true,
+   "external": false,
+   "files": [],
+   "path": "pipelines/marketing/assets/marketing/channel_mix.sql"
+  },
+  {
+   "id": "marketing.fx_normalised",
+   "name": "marketing.fx_normalised",
+   "pipelineId": "pipelines/marketing",
+   "type": "bq.sql",
+   "status": "unchanged",
+   "impacted": false,
+   "external": false,
+   "files": [],
+   "path": "pipelines/marketing/assets/marketing/fx_normalised.sql"
+  },
+  {
+   "id": "shopify.orders_webhook",
+   "name": "shopify.orders_webhook",
+   "pipelineId": null,
+   "type": "",
+   "status": "unchanged",
+   "impacted": false,
+   "external": true,
+   "files": []
+  },
+  {
+   "id": "ga4.events",
+   "name": "ga4.events",
+   "pipelineId": null,
+   "type": "",
+   "status": "unchanged",
+   "impacted": false,
+   "external": true,
+   "files": []
+  },
+  {
+   "id": "fx.rates",
+   "name": "fx.rates",
+   "pipelineId": null,
+   "type": "",
+   "status": "unchanged",
+   "impacted": false,
+   "external": true,
+   "files": []
+  }
+ ],
+ "edges": [
+  {
+   "id": "raw.customers->staging.customers",
+   "source": "raw.customers",
+   "target": "staging.customers",
+   "status": "unchanged"
+  },
+  {
+   "id": "raw.orders->staging.orders",
+   "source": "raw.orders",
+   "target": "staging.orders",
+   "status": "unchanged"
+  },
+  {
+   "id": "raw.order_items->staging.orders",
+   "source": "raw.order_items",
+   "target": "staging.orders",
+   "status": "unchanged"
+  },
+  {
+   "id": "fx.rates->staging.orders",
+   "source": "fx.rates",
+   "target": "staging.orders",
+   "status": "added"
+  },
+  {
+   "id": "raw.order_items->staging.order_items",
+   "source": "raw.order_items",
+   "target": "staging.order_items",
+   "status": "unchanged"
+  },
+  {
+   "id": "raw.products->staging.products",
+   "source": "raw.products",
+   "target": "staging.products",
+   "status": "unchanged"
+  },
+  {
+   "id": "raw.refunds->staging.refunds",
+   "source": "raw.refunds",
+   "target": "staging.refunds",
+   "status": "added"
+  },
+  {
+   "id": "fx.rates->staging.refunds",
+   "source": "fx.rates",
+   "target": "staging.refunds",
+   "status": "added"
+  },
+  {
+   "id": "raw.orders->staging.legacy_coupons",
+   "source": "raw.orders",
+   "target": "staging.legacy_coupons",
+   "status": "removed"
+  },
+  {
+   "id": "ga4.events->staging.sessions",
+   "source": "ga4.events",
+   "target": "staging.sessions",
+   "status": "unchanged"
+  },
+  {
+   "id": "shopify.orders_webhook->raw.orders",
+   "source": "shopify.orders_webhook",
+   "target": "raw.orders",
+   "status": "unchanged"
+  },
+  {
+   "id": "staging.orders->marts.daily_revenue",
+   "source": "staging.orders",
+   "target": "marts.daily_revenue",
+   "status": "unchanged"
+  },
+  {
+   "id": "staging.legacy_coupons->marts.daily_revenue",
+   "source": "staging.legacy_coupons",
+   "target": "marts.daily_revenue",
+   "status": "removed"
+  },
+  {
+   "id": "staging.refunds->marts.daily_revenue",
+   "source": "staging.refunds",
+   "target": "marts.daily_revenue",
+   "status": "added"
+  },
+  {
+   "id": "staging.orders->marts.order_facts",
+   "source": "staging.orders",
+   "target": "marts.order_facts",
+   "status": "unchanged"
+  },
+  {
+   "id": "staging.customers->marts.order_facts",
+   "source": "staging.customers",
+   "target": "marts.order_facts",
+   "status": "unchanged"
+  },
+  {
+   "id": "marts.daily_revenue->marts.refund_rate",
+   "source": "marts.daily_revenue",
+   "target": "marts.refund_rate",
+   "status": "added"
+  },
+  {
+   "id": "staging.legacy_coupons->marts.coupon_usage",
+   "source": "staging.legacy_coupons",
+   "target": "marts.coupon_usage",
+   "status": "removed"
+  },
+  {
+   "id": "staging.customers->marts.customer_ltv",
+   "source": "staging.customers",
+   "target": "marts.customer_ltv",
+   "status": "unchanged"
+  },
+  {
+   "id": "staging.orders->marts.customer_ltv",
+   "source": "staging.orders",
+   "target": "marts.customer_ltv",
+   "status": "unchanged"
+  },
+  {
+   "id": "staging.order_items->marts.product_performance",
+   "source": "staging.order_items",
+   "target": "marts.product_performance",
+   "status": "unchanged"
+  },
+  {
+   "id": "staging.products->marts.product_performance",
+   "source": "staging.products",
+   "target": "marts.product_performance",
+   "status": "unchanged"
+  },
+  {
+   "id": "marts.customer_ltv->marts.cohort_retention",
+   "source": "marts.customer_ltv",
+   "target": "marts.cohort_retention",
+   "status": "unchanged"
+  },
+  {
+   "id": "staging.sessions->marts.attribution",
+   "source": "staging.sessions",
+   "target": "marts.attribution",
+   "status": "unchanged"
+  },
+  {
+   "id": "marts.order_facts->marts.attribution",
+   "source": "marts.order_facts",
+   "target": "marts.attribution",
+   "status": "unchanged"
+  },
+  {
+   "id": "marts.daily_revenue->marts.exec_dashboard",
+   "source": "marts.daily_revenue",
+   "target": "marts.exec_dashboard",
+   "status": "unchanged"
+  },
+  {
+   "id": "marts.customer_ltv->marts.exec_dashboard",
+   "source": "marts.customer_ltv",
+   "target": "marts.exec_dashboard",
+   "status": "unchanged"
+  },
+  {
+   "id": "marts.product_performance->marts.exec_dashboard",
+   "source": "marts.product_performance",
+   "target": "marts.exec_dashboard",
+   "status": "unchanged"
+  },
+  {
+   "id": "marketing.campaigns->marketing.spend_daily",
+   "source": "marketing.campaigns",
+   "target": "marketing.spend_daily",
+   "status": "unchanged"
+  },
+  {
+   "id": "marketing.spend_daily->marketing.roas",
+   "source": "marketing.spend_daily",
+   "target": "marketing.roas",
+   "status": "unchanged"
+  },
+  {
+   "id": "marts.daily_revenue->marketing.roas",
+   "source": "marts.daily_revenue",
+   "target": "marketing.roas",
+   "status": "unchanged"
+  },
+  {
+   "id": "marketing.spend_daily->marketing.channel_mix",
+   "source": "marketing.spend_daily",
+   "target": "marketing.channel_mix",
+   "status": "unchanged"
+  },
+  {
+   "id": "fx.rates->marketing.fx_normalised",
+   "source": "fx.rates",
+   "target": "marketing.fx_normalised",
+   "status": "unchanged"
+  },
+  {
+   "id": "marketing.campaigns->marketing.fx_normalised",
+   "source": "marketing.campaigns",
+   "target": "marketing.fx_normalised",
+   "status": "unchanged"
+  }
+ ],
+ "otherFiles": [
+  {
+   "path": "README.md",
+   "status": "modified",
+   "patch": "diff --git a/README.md b/README.md\nindex cccccc9..ddddd3f 100644\n--- a/README.md\n+++ b/README.md\n@@ -1,3 +1,7 @@\n # Acme analytics\n \n Bruin pipelines for Acme.\n+\n+## Refund reporting\n+\n+Refunds are now ingested from Shopify and netted out of `marts.daily_revenue`.\n",
+   "binary": false,
+   "additions": 4,
+   "deletions": 0
+  },
+  {
+   "path": ".github/workflows/bruin.yml",
+   "status": "modified",
+   "patch": "diff --git a/.github/workflows/bruin.yml b/.github/workflows/bruin.yml\nindex ccccc1b..dddddbd 100644\n--- a/.github/workflows/bruin.yml\n+++ b/.github/workflows/bruin.yml\n@@ -5,4 +5,4 @@\n     runs-on: ubuntu-latest\n     steps:\n       - uses: actions/checkout@v4\n-      - run: bruin validate .\n+      - run: bruin validate . --fail-on-warnings\n",
+   "binary": false,
+   "additions": 1,
+   "deletions": 1
+  }
+ ]
+}

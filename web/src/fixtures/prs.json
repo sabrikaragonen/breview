@@ -1,0 +1,222 @@
+[
+ {
+  "number": 1423,
+  "title": "Add refunds to revenue reporting and drop legacy coupons",
+  "url": "https://github.com/acme/data-platform/pull/1423",
+  "author": "mkaya",
+  "state": "OPEN",
+  "isDraft": false,
+  "baseRef": "main",
+  "headRef": "feat/refunds-revenue",
+  "updatedAt": "2026-11-23T18:55:30Z",
+  "additions": 412,
+  "deletions": 138,
+  "changedFiles": 14,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "labels": [
+   "data-quality",
+   "finance"
+  ]
+ },
+ {
+  "number": 1431,
+  "title": "Fix timezone handling in raw.events ingestion",
+  "url": "https://github.com/acme/data-platform/pull/1431",
+  "author": "jlin",
+  "state": "OPEN",
+  "isDraft": false,
+  "baseRef": "main",
+  "headRef": "fix/events-tz",
+  "updatedAt": "2026-11-23T21:20:30Z",
+  "additions": 22,
+  "deletions": 9,
+  "changedFiles": 3,
+  "reviewDecision": "APPROVED",
+  "labels": [
+   "bug"
+  ]
+ },
+ {
+  "number": 1429,
+  "title": "WIP: migrate marts.customers to incremental materialization",
+  "url": "https://github.com/acme/data-platform/pull/1429",
+  "author": "sozturk",
+  "state": "OPEN",
+  "isDraft": true,
+  "baseRef": "main",
+  "headRef": "wip/customers-incremental",
+  "updatedAt": "2026-11-23T11:55:30Z",
+  "additions": 301,
+  "deletions": 187,
+  "changedFiles": 9,
+  "reviewDecision": "",
+  "labels": [
+   "wip",
+   "performance"
+  ]
+ },
+ {
+  "number": 1427,
+  "title": "Add not_null and unique checks to staging.orders",
+  "url": "https://github.com/acme/data-platform/pull/1427",
+  "author": "dpatel",
+  "state": "OPEN",
+  "isDraft": false,
+  "baseRef": "main",
+  "headRef": "chore/orders-checks",
+  "updatedAt": "2026-11-22T19:55:30Z",
+  "additions": 48,
+  "deletions": 0,
+  "changedFiles": 2,
+  "reviewDecision": "CHANGES_REQUESTED",
+  "labels": [
+   "data-quality"
+  ]
+ },
+ {
+  "number": 1422,
+  "title": "Rename growth.signups_daily to growth.signups and update downstream dashboards",
+  "url": "https://github.com/acme/data-platform/pull/1422",
+  "author": "akaya",
+  "state": "OPEN",
+  "isDraft": false,
+  "baseRef": "main",
+  "headRef": "refactor/rename-signups",
+  "updatedAt": "2026-11-20T21:55:30Z",
+  "additions": 96,
+  "deletions": 88,
+  "changedFiles": 11,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "labels": [
+   "refactor",
+   "growth",
+   "breaking-change",
+   "needs-docs"
+  ]
+ },
+ {
+  "number": 1419,
+  "title": "Bump ingestr to 0.14 and pin shopify source",
+  "url": "https://github.com/acme/data-platform/pull/1419",
+  "author": "mkaya",
+  "state": "OPEN",
+  "isDraft": false,
+  "baseRef": "main",
+  "headRef": "chore/bump-ingestr",
+  "updatedAt": "2026-11-17T21:55:30Z",
+  "additions": 6,
+  "deletions": 6,
+  "changedFiles": 2,
+  "reviewDecision": "APPROVED",
+  "labels": []
+ },
+ {
+  "number": 1415,
+  "title": "Introduce product.activation_funnel metrics model",
+  "url": "https://github.com/acme/data-platform/pull/1415",
+  "author": "rgomez",
+  "state": "OPEN",
+  "isDraft": false,
+  "baseRef": "develop",
+  "headRef": "feat/activation-funnel",
+  "updatedAt": "2026-11-14T21:55:30Z",
+  "additions": 780,
+  "deletions": 12,
+  "changedFiles": 18,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "labels": [
+   "product"
+  ]
+ },
+ {
+  "number": 1408,
+  "title": "Backfill 2024 ad spend from Google Ads",
+  "url": "https://github.com/acme/data-platform/pull/1408",
+  "author": "jlin",
+  "state": "MERGED",
+  "isDraft": false,
+  "baseRef": "main",
+  "headRef": "feat/adspend-backfill",
+  "updatedAt": "2026-11-11T21:55:30Z",
+  "additions": 210,
+  "deletions": 14,
+  "changedFiles": 6,
+  "reviewDecision": "APPROVED",
+  "labels": [
+   "growth"
+  ]
+ },
+ {
+  "number": 1401,
+  "title": "Drop deprecated finance.fx_rates_v1",
+  "url": "https://github.com/acme/data-platform/pull/1401",
+  "author": "dpatel",
+  "state": "MERGED",
+  "isDraft": false,
+  "baseRef": "main",
+  "headRef": "cleanup/fx-v1",
+  "updatedAt": "2026-11-03T21:55:30Z",
+  "additions": 0,
+  "deletions": 174,
+  "changedFiles": 5,
+  "reviewDecision": "APPROVED",
+  "labels": [
+   "cleanup"
+  ]
+ },
+ {
+  "number": 1397,
+  "title": "Experiment: switch warehouse to DuckDB for CI",
+  "url": "https://github.com/acme/data-platform/pull/1397",
+  "author": "sozturk",
+  "state": "CLOSED",
+  "isDraft": false,
+  "baseRef": "main",
+  "headRef": "exp/duckdb-ci",
+  "updatedAt": "2026-10-14T21:55:30Z",
+  "additions": 520,
+  "deletions": 301,
+  "changedFiles": 27,
+  "reviewDecision": "",
+  "labels": [
+   "experiment"
+  ]
+ },
+ {
+  "number": 1390,
+  "title": "Add Python asset to score churn risk",
+  "url": "https://github.com/acme/data-platform/pull/1390",
+  "author": "akaya",
+  "state": "MERGED",
+  "isDraft": false,
+  "baseRef": "main",
+  "headRef": "feat/churn-score",
+  "updatedAt": "2026-09-09T21:55:30Z",
+  "additions": 260,
+  "deletions": 0,
+  "changedFiles": 4,
+  "reviewDecision": "APPROVED",
+  "labels": [
+   "ml",
+   "product"
+  ]
+ },
+ {
+  "number": 1384,
+  "title": "Document pipeline ownership in pipeline.yml files",
+  "url": "https://github.com/acme/data-platform/pull/1384",
+  "author": "rgomez",
+  "state": "CLOSED",
+  "isDraft": false,
+  "baseRef": "main",
+  "headRef": "docs/owners",
+  "updatedAt": "2025-10-19T21:55:30Z",
+  "additions": 34,
+  "deletions": 2,
+  "changedFiles": 8,
+  "reviewDecision": "REVIEW_REQUIRED",
+  "labels": [
+   "docs"
+  ]
+ }
+]

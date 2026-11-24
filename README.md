@@ -1,0 +1,230 @@
+# breview
+
+breview is a local app that makes reviewing GitHub PRs on [Bruin](https://github.com/bruin-data/bruin) pipeline
+repos easier: it shows what changed in the asset lineage, the diff of each asset (code and definition split), and
+lets you read and write PR comments, all in one browser tab. It ships as a single CLI binary with the UI embedded.
+
+> Screenshot: _add `docs/screenshot.png` and reference it here._
+
+![breview screenshot placeholder](docs/screenshot.png)
+
+## Requirements
+
+- `git`
+- `gh` ([GitHub CLI](https://cli.github.com)), authenticated: `gh auth login` (not needed for local mode)
+- `bruin` ([install](https://github.com/bruin-data/bruin)), or point `BREVIEW_BRUIN_PATH` at a binary
+
+On startup breview checks all of these and prints one line per missing piece.
+
+## Install
+
+The repository is private, so installation goes through `gh`:
+
+```bash
+gh api -H "Accept: application/vnd.github.raw" repos/sabrikaragonen/breview/contents/install.sh | sh
+```
+
+This downloads the archive for your OS/arch and `checksums.txt` from the latest release, verifies the SHA-256 and
+installs `breview` into `~/.local/bin` (override with `BREVIEW_INSTALL_DIR`; pass a tag as the first argument for a
+specific version). It prints a `PATH` hint if the directory is not on your `PATH`. Windows: download the `.zip` from the
+release page.
+
+From source (Go 1.23+, Node 20+):
+
+```bash
+git clone git@github.com:sabrikaragonen/breview.git && cd breview
+make build          # builds the UI, then bin/breview
+./bin/breview --version
+```
+
+## Usage
+
+```bash
+breview                     # PR picker for the repo of the current directory (via `gh`)
+breview owner/repo          # PR picker for that repo
+breview https://github.com/owner/repo/pull/123   # open a PR directly
+breview owner/repo#123
+breview 123                 # repo resolved from the current directory via `gh`
+
+# local mode: no GitHub involved (tests, offline use); does not need gh
+breview --repo /path/to/repo --base main --head my-branch
+```
+
+The server starts immediately; reviews are computed on demand (and cached in memory and on disk per PR head commit).
+Opening a PR directly lands the browser on `/?repo=owner/repo&pr=123` and warms that review in the background.
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--host` | `127.0.0.1` | address to listen on; keep it loopback (see Security) |
+| `--port` | `7878` | port to serve on |
+| `--no-open` | off | do not open the browser |
+| `--json` | off | print the review JSON to stdout and exit (no server); needs a PR argument or local mode |
+| `--repo/--base/--head` | | local mode |
+| `--version` | | print version, commit and build date |
+
+| Environment variable | Meaning |
+| --- | --- |
+| `BREVIEW_REPO` | default repository (`owner/repo`) for the PR picker |
+| `BREVIEW_BRUIN_PATH` | path to the `bruin` binary to use (default: `bruin` on `PATH`) |
+| `BREVIEW_CACHE_DIR` | base directory for the cache (default: the OS user cache dir); breview uses `<dir>/breview` |
+| `BREVIEW_CONFIG_DIR` | base directory for the config file (default: the OS user config dir); breview uses `<dir>/breview` |
+
+The default repo can also be set in `<UserConfigDir>/breview/config.json` (`~/Library/Application Support/breview/` on
+macOS, `~/.config/breview/` on Linux):
+
+```json
+{ "defaultRepo": "owner/repo" }
+```
+
+Precedence: PR/repo argument, then `BREVIEW_REPO`, then the config file, then the repo of the current directory.
+
+State left by the former name (`review-machine`): on startup, if the `breview` cache or config directory does not exist
+and the old one does, the old directory is renamed (best effort, one log line).
+
+## How it works
+
+1. One `gh api repos/<owner>/<repo>/pulls/<n>` call loads the PR metadata and the base/head SHAs (it also serves as the
+   freshness check of the in-memory cache). The repo is cloned once into
+   `<UserCacheDir>/breview/repos/<owner>/<repo>`; a single `git fetch` (base branch + `pull/<n>/head`) runs
+   only when one of the two commits is not already present locally (`git cat-file -e`).
+2. The comparison is merge-base to PR head (like GitHub's three-dot diff), using the base SHA GitHub records for the PR.
+   Merged PRs whose head is already inside the base use the merge commit's parents.
+3. Only pipelines the PR touches are analysed: `pipeline.yml`/`pipeline.yaml` files are listed on both sides with
+   `git ls-tree` (no checkout), and a pipeline is selected when its directory is a path prefix of a changed path
+   (old or new path of renames) on either side. A PR touching no pipeline does no checkout and no parsing.
+4. For the selected pipelines each side is materialised as a temporary detached sparse worktree
+   (`git worktree add --no-checkout`, cone-mode `sparse-checkout set <pipeline dirs>`, checkout), which keeps the
+   repo-root files (`.bruin.yml`, ...) and a `.git` so `bruin` finds the repo root. Worktrees are removed on exit.
+   The main clone itself never becomes sparse (git does leave `extensions.worktreeConfig=true` in its config).
+5. The selected directories are parsed with `bruin internal parse-pipeline` (bounded worker pool). Parse failures are
+   recorded per pipeline (`parseErrors`) instead of failing the review.
+6. Pipelines are matched by directory (falling back to name), assets by name. Assets are `added`, `removed`,
+   `modified` (file in the git diff or parsed metadata differs) or `unchanged`; unchanged assets downstream of a change
+   are flagged `impacted`. Upstreams pointing at assets of untouched (not parsed) pipelines resolve to `external::`
+   nodes, so "Full lineage" in the UI means the full lineage of the *touched* pipelines.
+7. Asset `.sql`/`.py`/`.r` file diffs with an embedded `@bruin` definition block get `sections` (see below).
+8. Reviews are computed lazily by the API and cached in memory by repo + PR number + head SHA, and on disk under
+   `<UserCacheDir>/breview/reviews/<owner>/<repo>/<number>-<headSha>-<mergeBaseSha>.json` (file carries a schema
+   version; entries of the same PR with another head are pruned). `refresh=1` bypasses both and rewrites the disk entry.
+   Concurrent requests for a PR share one computation; only the clone-mutating git steps (fetch, worktree add/remove)
+   are serialised per repo, so parsing of different PRs of one repo runs concurrently. A client disconnecting does not
+   cancel the computation. Every phase logs its duration in `/api/status`.
+
+### Split asset diffs
+
+`FileDiff.sections` (optional, only for asset files with an embedded `@bruin` block on at least one side) is a list of
+`{kind: "code" | "definition", patch, additions, deletions}`, ordered code first. `patch` is a valid unified diff for the
+same file (same headers) with only that section's changes and original line numbers; each applies on its own to the
+base file. A section is only present if it has added/removed lines, and the section counts sum to the file totals.
+`patch` of the file itself is unchanged. For new/deleted files the headers are kept, so a single section is not a
+self-consistent file creation/deletion.
+
+## HTTP API
+
+All errors are JSON `{"error": "..."}` with a 4xx/5xx status. `repo` must match `owner/repo`.
+
+| Endpoint | Response |
+| --- | --- |
+| `GET /api/config` | `{defaultRepo, local, initial?: {repo, number}, viewer, version}`; `version` is the breview build version; `viewer` is the login of the authenticated GitHub user (`""` if unknown; resolved once in the background, never blocks startup) |
+| `GET /api/prs?repo=&state=open\|merged\|closed\|all&q=&limit=50` | `{repo, prs: PRSummary[]}` via `gh pr list` (limit capped at 200; `repo` defaults to `defaultRepo`) |
+| `GET /api/review?repo=&number=[&refresh=1]` | the review; blocks until computed |
+| `GET /api/status?repo=&number=` | `{state: idle\|running\|done\|error, message, log[]}` live progress of the computation (poll while `/api/review` is pending) |
+| `GET /api/conversation?repo=&number=[&refresh=1]` | `{description, comments, threads, truncated}`: PR description, timeline comments (issue comments and review summaries, bots flagged) and inline review threads, as GitHub-rendered HTML. One GraphQL query via `gh` (cursor-paginated up to 500 per list; `truncated` if more remain or a thread has over 50 comments); cached in memory for 20 s |
+| `GET /api/file?repo=&number=&path=&side=base\|head` | raw file content (`text/plain`) |
+
+### Writing comments
+
+All write endpoints are `POST` with a JSON body (`Content-Type: application/json`, header `X-Breview: 1`), return JSON
+and report errors as `{"error": "..."}`. They return 400 in local mode. `Comment` and `Thread` have the shapes of
+`/api/conversation` (GitHub-rendered `html`, same ids), so the UI can splice them into its state. Every write drops the
+cached conversation of that PR (also when it failed, since it may have partly succeeded).
+
+| Endpoint | Body | Response |
+| --- | --- | --- |
+| `POST /api/comments` | `{repo, number, body}` | `Comment` (kind `comment`): top-level PR comment |
+| `POST /api/threads` | `{repo, number, path, line, side: "LEFT"\|"RIGHT", startLine?, body}` | `Thread`: new inline thread on the PR's current head commit (`startLine..line` is a range on `side`) |
+| `POST /api/threads/reply` | `{repo, number, threadId, body}` | `Comment` (kind `inline`) |
+| `POST /api/threads/resolve` | `{repo, number, threadId, resolved: boolean}` | `{id, isResolved}` |
+
+Validation (400): `repo` is `owner/repo`, `number` > 0, `body` non-blank and at most 65536 characters, `path` relative without
+`..`, `line` >= 1, `startLine` in `1..line`, `side` is `LEFT` or `RIGHT`, `threadId` a GraphQL node id, request body at most
+256 KiB (413). GitHub failures keep GitHub's message with a matching status: 422 (e.g. the line is not part of the diff),
+403 (no write permission), 404, 401 (`gh` not authenticated), 409 (you have a pending review on that PR: new threads and
+replies refuse instead of landing in a hidden pending review), else 502.
+
+GitHub calls (GraphQL via `gh api graphql`; user text only travels in `-f` string variables, never in the query):
+`addComment`, `addPullRequestReview` (`event: COMMENT` with one thread, which publishes immediately; the thread is then looked up
+through `reviewThreads`), `addPullRequestReviewThreadReply`, `resolveReviewThread` / `unresolveReviewThread`.
+
+### Security model
+
+These endpoints act as the authenticated `gh` user, so any web page open in your browser must not be able to call them.
+
+- The server listens on `127.0.0.1` only unless you pass `--host` (a warning is printed for non-loopback hosts).
+- `Host` must be `localhost`, `127.0.0.1` or `[::1]` (or the `--host` name) on the server's port, for every request
+  (DNS-rebinding guard); otherwise 403.
+- An `Origin` header, when present, must be the server's own origin or `http://localhost:5173` / `http://127.0.0.1:5173`
+  (the Vite dev server); otherwise 403. This applies to GETs as well.
+- Every non-GET request needs `X-Breview: 1` (403) and `Content-Type: application/json` (415). The custom header forces
+  a CORS preflight, which only the dev origins pass: CORS allows `GET, POST, OPTIONS` and the `Content-Type` and
+  `X-Breview` headers for those two origins only.
+
+In local mode `/api/review`, `/api/status` and `/api/file` take no `repo`/`number`, and `/api/prs` and `/api/conversation` return 400.
+
+## Layout
+
+```
+main.go, web.go          CLI and //go:embed all:web/dist
+internal/appdirs         cache/config locations and the review-machine migration
+internal/preflight       startup checks for git, gh and bruin
+internal/version         build info injected with -ldflags
+internal/model           JSON contract types
+internal/gitx            git wrapper (diff, sparse worktrees, ls-tree, show)
+internal/github          gh wrapper, PR ref parsing, clone cache
+internal/bruin           parse-pipeline runner and decoding
+internal/review          pure diff logic (Compute, SplitSections), orchestration (Run), disk cache
+internal/session         per-PR review cache, singleflight, progress status
+internal/server          HTTP handlers, CORS, SPA fallback
+web/                     frontend (Vite + React)
+```
+
+## Development
+
+```bash
+make build      # npm ci (if needed), build the UI into web/dist, go build -> bin/breview
+make test       # go test -race ./..., npm test, tsc --noEmit
+make fmt        # gofumpt
+make lint       # go vet + gofumpt check
+make snapshot   # build every platform's archive into dist/ (no publish)
+```
+
+`web/dist/` is not committed (only `web/dist/.gitkeep`, so `//go:embed all:web/dist` always compiles). A binary built
+without `make build` answers `/` with "UI not built: run `make build`".
+
+Frontend dev flow with live reload, two terminals:
+
+```bash
+make dev                 # terminal 1: Go API on :7878 (no browser)
+cd web && npm run dev    # terminal 2: Vite on :5173, proxies /api to :7878; open http://localhost:5173
+```
+
+CORS is enabled for the Vite origin; POSTs need `X-Breview: 1`.
+
+The GitHub owner (`sabrikaragonen`) appears in the Go module path, `install.sh` and this README; change it
+everywhere with `make set-owner OWNER=<owner>`.
+
+## Releasing
+
+Releases are cut from a developer machine; there is no CI. With a clean, pushed `main`:
+
+```bash
+make release VERSION=v0.1.0
+```
+
+`scripts/release.sh` builds the UI, cross-compiles darwin/linux (amd64, arm64) and windows (amd64), writes
+`checksums.txt` and publishes everything as a GitHub release with `gh`. It needs only `go`, `npm` and an authenticated
+`gh`.
+
+## License
+
+Not decided yet; there is no LICENSE file.

@@ -1,0 +1,280 @@
+{
+ "description": {
+  "html": "<h2>What</h2>\n<p>Ingests Shopify refunds, nets them out of <code>marts.daily_revenue</code>, converts order amounts to USD, and removes the legacy coupon models.</p>\n<h2>Changes</h2>\n<table><thead><tr><th>Asset</th><th>Change</th><th>Notes</th></tr></thead><tbody>\n<tr><td><code>raw.refunds</code></td><td>new</td><td>ingestr from Shopify</td></tr>\n<tr><td><code>staging.refunds</code></td><td>new</td><td>USD via <code>fx.rates</code></td></tr>\n<tr><td><code>marts.daily_revenue</code></td><td>modified</td><td>revenue is now net of refunds</td></tr>\n<tr><td><code>marts.coupon_usage</code></td><td>removed</td><td>replaced by discounts in <code>order_facts</code></td></tr>\n</tbody></table>\n<h2>Checklist</h2>\n<ul class=\"contains-task-list\">\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked> Backfilled 2024-01-01 onward in staging</li>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled checked> Added <code>non_negative</code> check on revenue</li>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled> Update the exec dashboard screenshots</li>\n<li class=\"task-list-item\"><input type=\"checkbox\" class=\"task-list-item-checkbox\" disabled> Tell finance about the new revenue definition</li>\n</ul>\n<blockquote><p>Heads up: the revenue number drops by the refund total on historical days after the backfill.</p></blockquote>\n<p>See <a href=\"/acme/data-platform/issues/1388\">#1388</a> for the background.</p>",
+  "author": "mkaya",
+  "createdAt": "2026-03-10T08:30:00Z"
+ },
+ "comments": [
+  {
+   "id": "IC_1",
+   "kind": "comment",
+   "author": "jdoe",
+   "isBot": false,
+   "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMWE3ZjM3Ii8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+SjwvdGV4dD48L3N2Zz4=",
+   "createdAt": "2026-03-10T09:12:00Z",
+   "url": "https://github.com/acme/data-platform/pull/1423#IC_1",
+   "html": "<p>Nice one. Can you confirm the backfill window? I assume <code>2024-01-01</code> onward is enough for finance's YoY view.</p>"
+  },
+  {
+   "id": "IC_2",
+   "kind": "comment",
+   "author": "mkaya",
+   "isBot": false,
+   "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjODI1MGRmIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+TTwvdGV4dD48L3N2Zz4=",
+   "createdAt": "2026-03-10T09:40:00Z",
+   "url": "https://github.com/acme/data-platform/pull/1423#IC_2",
+   "html": "<p>Yes, that covers it. I also checked a sample day against the Shopify admin: totals match to the cent.</p>"
+  },
+  {
+   "id": "PRR_1",
+   "kind": "review",
+   "author": "greptile-apps",
+   "isBot": true,
+   "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMmI3YTRiIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+RzwvdGV4dD48L3N2Zz4=",
+   "createdAt": "2026-03-10T10:05:00Z",
+   "url": "https://github.com/acme/data-platform/pull/1423#pullrequestreview-1",
+   "html": "<h3>Greptile Summary</h3>\n<p>This PR adds Shopify refunds to the ecommerce pipeline and nets them out of <code>marts.daily_revenue</code>, converts order amounts to USD, and removes the legacy coupon models. The approach is sound and the lineage is easy to follow.</p>\n<ul>\n<li>Introduces <code>raw.refunds</code> and <code>staging.refunds</code>, joined to <code>fx.rates</code> for USD conversion.</li>\n<li>Rewrites <code>daily_revenue</code> to subtract daily refunds; adds a <code>non_negative</code> check.</li>\n<li>Drops <code>staging.legacy_coupons</code> and <code>marts.coupon_usage</code>.</li>\n</ul>\n<p>Two things worth a closer look: the join on <code>order_date</code> in the new CTE silently drops refunds issued on days without orders, and the FX join is not guarded against missing rates on weekends.</p>\n<p><img src=\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NjAiIGhlaWdodD0iMTYwIj48cmVjdCB3aWR0aD0iNTYwIiBoZWlnaHQ9IjE2MCIgcng9IjgiIGZpbGw9IiNlZWYzZjgiIHN0cm9rZT0iI2I2YzJkMCIvPjxnIGZvbnQtZmFtaWx5PSJzYW5zLXNlcmlmIiBmb250LXNpemU9IjEzIiBmaWxsPSIjMWYyMzI4Ij48cmVjdCB4PSIyMCIgeT0iMjAiIHdpZHRoPSIxMTAiIGhlaWdodD0iMzQiIHJ4PSI2IiBmaWxsPSIjZGFmYmUxIiBzdHJva2U9IiMxYTdmMzciLz48dGV4dCB4PSI3NSIgeT0iNDIiIHRleHQtYW5jaG9yPSJtaWRkbGUiPnJhdy5yZWZ1bmRzPC90ZXh0PjxyZWN0IHg9IjIyNSIgeT0iMjAiIHdpZHRoPSIxMTAiIGhlaWdodD0iMzQiIHJ4PSI2IiBmaWxsPSIjZGFmYmUxIiBzdHJva2U9IiMxYTdmMzciLz48dGV4dCB4PSIyODAiIHk9IjQyIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5zdGFnaW5nLnJlZnVuZHM8L3RleHQ+PHJlY3QgeD0iNDMwIiB5PSIyMCIgd2lkdGg9IjExMCIgaGVpZ2h0PSIzNCIgcng9IjYiIGZpbGw9IiNmZmYzYzQiIHN0cm9rZT0iIzlhNjcwMCIvPjx0ZXh0IHg9IjQ4NSIgeT0iNDIiIHRleHQtYW5jaG9yPSJtaWRkbGUiPmRhaWx5X3JldmVudWU8L3RleHQ+PHBhdGggZD0iTTEzMCAzN0gyMjVNMzM1IDM3SDQzMCIgc3Ryb2tlPSIjNTk2MzZlIiBzdHJva2Utd2lkdGg9IjIiLz48dGV4dCB4PSIyMCIgeT0iMTAwIiBmaWxsPSIjNTk2MzZlIj5TZXF1ZW5jZTogaW5nZXN0IC0mZ3Q7IHN0YWdlIC0mZ3Q7IG5ldCBvdXQgb2YgcmV2ZW51ZTwvdGV4dD48L2c+PC9zdmc+\" alt=\"Lineage of the new assets\"></p>\n<h3>Confidence Score: 3/5</h3>\n<ul><li>Safe to merge after the refund-day coverage issue is addressed; the rest is low risk.</li><li>Revenue reporting is business critical, so the join semantics deserve a second look.</li></ul>\n<details><summary>Important Files Changed</summary>\n<table>\n<thead><tr><th align=\"left\">Filename</th><th align=\"left\">Overview</th></tr></thead>\n<tbody>\n<tr><td>pipelines/ecommerce/assets/marts/daily_revenue.sql</td><td>Nets refunds out of revenue; LEFT JOIN on order_date can lose refunds on days with no orders.</td></tr>\n<tr><td>pipelines/ecommerce/assets/staging/refunds.sql</td><td>New staging model; FX join falls back to 1 when the rate is missing.</td></tr>\n<tr><td>pipelines/ecommerce/assets/raw/refunds.asset.yml</td><td>New ingestr asset for Shopify refunds; straightforward.</td></tr>\n<tr><td>pipelines/ecommerce/assets/marts/exec_dashboard.py</td><td>Reads the new revenue column; no logic change.</td></tr>\n<tr><td>pipelines/ecommerce/assets/staging/orders.sql</td><td>Adds gross_amount_usd; relies on the same FX table.</td></tr>\n<tr><td>pipelines/ecommerce/assets/staging/customers.sql</td><td>Minor column rename, no behaviour change.</td></tr>\n<tr><td>pipelines/ecommerce/assets/marts/order_facts.sql</td><td>Absorbs the coupon discount columns.</td></tr>\n<tr><td>pipelines/marketing/assets/spend_daily.sql</td><td>Currency normalisation; unrelated to refunds.</td></tr>\n</tbody></table></details>\n<details><summary>Sequence Diagram</summary>\n<pre><code>sequenceDiagram\n    participant S as Shopify\n    participant R as raw.refunds\n    participant ST as staging.refunds\n    participant D as daily_revenue\n    S-&gt;&gt;R: ingestr (refunds)\n    R-&gt;&gt;ST: convert to USD via fx.rates\n    ST-&gt;&gt;D: SUM(refund_amount_usd) by order_date\n    D--&gt;&gt;D: revenue = gross - refunds\n</code></pre></details>\n<details><summary>Prompt To Fix All With AI</summary>\n<pre><code>Fix the following issues in the review of PR #1423:\n1. marts/daily_revenue.sql: use a FULL OUTER JOIN between orders and refunds on order_date so refunds on days without orders are not dropped.\n2. staging/refunds.sql: do not silently default the FX rate to 1; fail the not_null check on rate_to_usd instead.\n3. Add an accepted_values check on the currency column of raw.refunds.\n</code></pre></details>\n<h4>Additional notes</h4>\n<p>The <code>revenue is positive</code> custom check will start failing on any day where refunds exceed gross sales, which can legitimately happen right after a large refund batch. Consider relaxing it to a warning, or computing it on a weekly window.</p>\n<p>The new <code>no gaps in dates</code> custom check only tests for NULL dates, not gaps, so the name is misleading.</p>\n<p><a href=\"https://app.greptile.com/review/github\"><img src=\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMTAiIGhlaWdodD0iMjAiPjxyZWN0IHdpZHRoPSIxMTAiIGhlaWdodD0iMjAiIHJ4PSI0IiBmaWxsPSIjMmI3YTRiIi8+PHRleHQgeD0iNTUiIHk9IjE0IiBmb250LXNpemU9IjExIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+Rml4IGluIENsYXVkZSBDb2RlPC90ZXh0Pjwvc3ZnPg==\" alt=\"Fix in Claude Code\"></a></p>\n<p><sub>Last reviewed commit: <a href=\"https://github.com/acme/data-platform/pull/1423/commits/a8d41e7\">a8d41e7</a></sub></p>",
+   "reviewState": "COMMENTED"
+  },
+  {
+   "id": "IC_3",
+   "kind": "comment",
+   "author": "sabri",
+   "isBot": false,
+   "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMDk2OWRhIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+UzwvdGV4dD48L3N2Zz4=",
+   "createdAt": "2026-03-10T10:30:00Z",
+   "url": "https://github.com/acme/data-platform/pull/1423#IC_3",
+   "html": "<p>Looks right to me. Two small questions inline about the refund join, otherwise happy.</p>"
+  },
+  {
+   "id": "PRR_2",
+   "kind": "review",
+   "author": "jdoe",
+   "isBot": false,
+   "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMWE3ZjM3Ii8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+SjwvdGV4dD48L3N2Zz4=",
+   "createdAt": "2026-03-10T11:02:00Z",
+   "url": "https://github.com/acme/data-platform/pull/1423#pullrequestreview-2",
+   "html": "",
+   "reviewState": "APPROVED"
+  }
+ ],
+ "threads": [
+  {
+   "id": "RT_1",
+   "path": "pipelines/ecommerce/assets/marts/daily_revenue.sql",
+   "line": 39,
+   "startLine": null,
+   "side": "RIGHT",
+   "isResolved": false,
+   "isOutdated": false,
+   "diffHunk": "@@ -26,12 +37,15 @@ custom_checks:\n \n+WITH refunds AS (\n+  SELECT order_date, SUM(refund_amount_usd) AS refunds\n+  FROM staging.refunds\n+  GROUP BY 1\n+)\n SELECT\n   o.order_date,\n-  SUM(o.gross_amount) AS revenue,\n-  SUM(c.discount_amount) AS discounts\n+  SUM(o.gross_amount_usd) - COALESCE(MAX(r.refunds), 0) AS revenue,\n+  COALESCE(MAX(r.refunds), 0) AS refunds\n FROM staging.orders o\n-LEFT JOIN staging.legacy_coupons c USING (order_id)\n+LEFT JOIN refunds r USING (order_date)",
+   "comments": [
+    {
+     "id": "RC_1",
+     "kind": "inline",
+     "author": "greptile-apps",
+     "isBot": true,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMmI3YTRiIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+RzwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T10:06:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_1",
+     "html": "<p><strong>P1</strong> Refunds on days with no orders are dropped by this <code>LEFT JOIN</code>.</p><p>If a refund is issued on a day when no orders were placed, the <code>refunds</code> CTE row has no match and the refund never reaches the revenue figure. Use a <code>FULL OUTER JOIN</code> and coalesce the date.</p><div class=\"border rounded-2 my-2\"><table class=\"js-suggested-changes-blob diff-table\"><tbody><tr><td class=\"blob-code blob-code-deletion\"><span class=\"blob-code-inner\">LEFT JOIN refunds r USING (order_date)</span></td></tr><tr><td class=\"blob-code blob-code-addition\"><span class=\"blob-code-inner\">FULL OUTER JOIN refunds r USING (order_date)</span></td></tr></tbody></table></div>"
+    }
+   ]
+  },
+  {
+   "id": "RT_2",
+   "path": "pipelines/ecommerce/assets/marts/daily_revenue.sql",
+   "line": null,
+   "startLine": null,
+   "side": "RIGHT",
+   "isResolved": true,
+   "isOutdated": true,
+   "diffHunk": "@@ -20,6 +20,9 @@ custom_checks:\n     query: SELECT COUNT(*) FROM marts.daily_revenue WHERE revenue < 0\n     value: 0\n+  - name: no gaps in dates\n+    query: SELECT COUNT(*) FROM marts.daily_revenue WHERE order_date IS NULL\n+    value: 0\n @bruin */",
+   "comments": [
+    {
+     "id": "RC_2",
+     "kind": "inline",
+     "author": "sabri",
+     "isBot": false,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMDk2OWRhIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+UzwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T10:32:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_2",
+     "html": "<p>This check only tests for NULL dates, the name suggests gap detection. Rename or make it real?</p>"
+    },
+    {
+     "id": "RC_3",
+     "kind": "inline",
+     "author": "mkaya",
+     "isBot": false,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjODI1MGRmIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+TTwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T10:50:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_3",
+     "html": "<p>Good catch, renamed to <code>no null dates</code> in the next commit.</p>"
+    }
+   ]
+  },
+  {
+   "id": "RT_3",
+   "path": "pipelines/ecommerce/assets/marts/daily_revenue.sql",
+   "line": 32,
+   "startLine": 28,
+   "side": "RIGHT",
+   "isResolved": false,
+   "isOutdated": false,
+   "diffHunk": "@@ -6,27 +6,37 @@ materialization:\n   strategy: merge\n depends:\n   - staging.orders\n-  - staging.legacy_coupons\n+  - staging.refunds\n columns:\n   - name: order_date\n     type: date\n@@ -13,10 +13,12 @@ columns:\n     checks:\n       - name: not_null\n+      - name: non_negative\n   - name: refunds\n     type: float",
+   "comments": [
+    {
+     "id": "RC_4",
+     "kind": "inline",
+     "author": "sabri",
+     "isBot": false,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMDk2OWRhIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+UzwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T10:34:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_4",
+     "html": "<p>Multi-line range here: <code>revenue is positive</code> will fail on a day where refunds exceed gross sales. Should this be a warning?</p>"
+    },
+    {
+     "id": "RC_5",
+     "kind": "inline",
+     "author": "mkaya",
+     "isBot": false,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjODI1MGRmIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+TTwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T10:48:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_5",
+     "html": "<p>Probably yes. Will make it a <code>warn</code> severity.</p>"
+    },
+    {
+     "id": "RC_6",
+     "kind": "inline",
+     "author": "sabri",
+     "isBot": false,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMDk2OWRhIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+UzwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T10:55:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_6",
+     "html": "<p>Thanks. Resolve once pushed.</p>"
+    }
+   ]
+  },
+  {
+   "id": "RT_4",
+   "path": "pipelines/ecommerce/assets/staging/refunds.sql",
+   "line": 22,
+   "startLine": null,
+   "side": "RIGHT",
+   "isResolved": false,
+   "isOutdated": false,
+   "diffHunk": "@@ -0,0 +1,26 @@\n+SELECT\n+  r.id AS refund_id,\n+  r.order_id,\n+  DATE(r.created_at) AS order_date,\n+  r.amount * COALESCE(fx.rate_to_usd, 1) AS refund_amount_usd\n+FROM raw.refunds r\n+LEFT JOIN fx.rates fx ON fx.currency = r.currency AND fx.rate_date = DATE(r.created_at)",
+   "comments": [
+    {
+     "id": "RC_7",
+     "kind": "inline",
+     "author": "greptile-apps",
+     "isBot": true,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMmI3YTRiIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+RzwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T10:07:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_7",
+     "html": "<p><strong>P2</strong> <code>COALESCE(fx.rate_to_usd, 1)</code> silently treats a missing FX rate as 1:1, which understates or overstates non-USD refunds. Fail loudly instead.</p><details><summary>Prompt To Fix With AI</summary><pre><code>In staging/refunds.sql replace COALESCE(fx.rate_to_usd, 1) with fx.rate_to_usd and add a not_null check on the result.\n</code></pre></details>"
+    }
+   ]
+  },
+  {
+   "id": "RT_5",
+   "path": "pipelines/ecommerce/assets/staging/refunds.sql",
+   "line": 14,
+   "startLine": null,
+   "side": "RIGHT",
+   "isResolved": true,
+   "isOutdated": false,
+   "diffHunk": "@@ -0,0 +1,26 @@\n+materialization:\n+  type: table\n+  strategy: delete+insert\n+  incremental_key: order_date\n+depends:\n+  - raw.refunds\n+  - fx.rates",
+   "comments": [
+    {
+     "id": "RC_8",
+     "kind": "inline",
+     "author": "jdoe",
+     "isBot": false,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMWE3ZjM3Ii8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+SjwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T09:20:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_8",
+     "html": "<p>Should this be <code>merge</code> on <code>refund_id</code>? Refunds can be edited after creation.</p>"
+    }
+   ]
+  },
+  {
+   "id": "RT_6",
+   "path": "pipelines/ecommerce/assets/raw/refunds.asset.yml",
+   "line": 6,
+   "startLine": null,
+   "side": "RIGHT",
+   "isResolved": false,
+   "isOutdated": false,
+   "diffHunk": "@@ -0,0 +1,6 @@\n+name: raw.refunds\n+type: ingestr\n+parameters:\n+  source_connection: shopify\n+  source_table: refunds\n+  destination: bigquery",
+   "comments": [
+    {
+     "id": "RC_9",
+     "kind": "inline",
+     "author": "copilot-pull-request-reviewer",
+     "isBot": true,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjNmU3NjgxIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+QzwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T10:08:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_9",
+     "html": "<p>Consider setting <code>incremental_strategy</code> explicitly so reruns do not re-fetch the full refund history.</p>"
+    }
+   ]
+  },
+  {
+   "id": "RT_7",
+   "path": "pipelines/ecommerce/assets/raw/refunds.asset.yml",
+   "line": 4,
+   "startLine": null,
+   "side": "RIGHT",
+   "isResolved": true,
+   "isOutdated": false,
+   "diffHunk": "@@ -0,0 +1,6 @@\n+parameters:\n+  source_connection: shopify\n+  source_table: refunds",
+   "comments": [
+    {
+     "id": "RC_10",
+     "kind": "inline",
+     "author": "jdoe",
+     "isBot": false,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMWE3ZjM3Ii8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+SjwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T09:25:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_10",
+     "html": "<p>Is the <code>shopify</code> connection configured in CI?</p>"
+    },
+    {
+     "id": "RC_11",
+     "kind": "inline",
+     "author": "mkaya",
+     "isBot": false,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjODI1MGRmIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+TTwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T09:31:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_11",
+     "html": "<p>Yes, it is in the shared <code>.bruin.yml</code> secrets.</p>"
+    }
+   ]
+  },
+  {
+   "id": "RT_8",
+   "path": ".github/workflows/bruin.yml",
+   "line": 15,
+   "startLine": null,
+   "side": "RIGHT",
+   "isResolved": false,
+   "isOutdated": false,
+   "diffHunk": "@@ -12,6 +12,9 @@ jobs:\n       - uses: actions/checkout@v4\n       - run: bruin validate .\n+      - run: bruin run --downstream --tag refunds\n+        env:\n+          BRUIN_ENV: ci",
+   "comments": [
+    {
+     "id": "RC_12",
+     "kind": "inline",
+     "author": "sabri",
+     "isBot": false,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMDk2OWRhIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+UzwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T10:36:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_12",
+     "html": "<p>Do we want <code>--downstream</code> in CI? It will run the exec dashboard on every PR.</p>"
+    }
+   ]
+  }
+ ],
+ "truncated": false
+}

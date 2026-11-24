@@ -1,0 +1,14 @@
+# build output
+/bin/
+/dist/
+
+# frontend
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp

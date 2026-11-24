@@ -1,0 +1,168 @@
+{
+ "data": {
+  "repository": {
+   "pullRequest": {
+    "bodyHTML": "<h2 dir=\"auto\">What</h2>\n<p dir=\"auto\">Adds <code class=\"notranslate\">schema_evolution</code> for SQL table assets: when enabled, Bruin adds new columns and applies safe type widenings to the existing table before running the query, instead of failing or needing a full refresh. Works for <code class",
+    "createdAt": "2026-11-23T18:17:44Z",
+    "author": {
+     "login": "user-1"
+    },
+    "comments": {
+     "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": "Y3Vyc29yOnYyOpHPAAAAAafK8WY="
+     },
+     "nodes": [
+      {
+       "id": "IC_kwDOKC_d9",
+       "bodyHTML": "\n<p dir=\"auto\"><a href=\"https://app.greptile.com/api/retrigger?id=116931507&amp;sig=f6c60d89855799be8c42bb53d85f4ca333f6a7f762e5c19f1c12467fb02ef362\" rel=\"nofollow\"><themed-picture data-catalyst-inline=\"true\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://camo.githubuserconten",
+       "createdAt": "2026-11-23T18:22:10Z",
+       "url": "https://github.com/o/r/pull/3055#issuecomment-7110062438",
+       "author": {
+        "login": "greptile-apps",
+        "avatarUrl": "https://avatars.githubusercontent.com/in/867647?v=4",
+        "__typename": "Bot"
+       }
+      }
+     ]
+    },
+    "reviews": {
+     "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": "Y3Vyc29yOnYyOpO0MjAyNi0xMS0yM1QxODo0Mjo1N1q0MjAyNi0xMS0yM1QxODo0Mjo1NVrPAAAAAWdDHRU="
+     },
+     "nodes": [
+      {
+       "id": "PRR_kwDOKC_d",
+       "bodyHTML": "<p>Summary from the bot</p>",
+       "createdAt": "2026-11-23T18:22:13Z",
+       "url": "https://github.com/o/r/pull/3055#pullrequestreview-6027135341",
+       "state": "COMMENTED",
+       "author": {
+        "login": "greptile-apps",
+        "avatarUrl": "https://avatars.githubusercontent.com/in/867647?v=4",
+        "__typename": "Bot"
+       }
+      },
+      {
+       "id": "PRR_kwDOKC_d",
+       "bodyHTML": "",
+       "createdAt": "2026-11-23T18:42:55Z",
+       "url": "https://github.com/o/r/pull/3055#pullrequestreview-6027418901",
+       "state": "COMMENTED",
+       "author": {
+        "login": "greptile-apps",
+        "avatarUrl": "https://avatars.githubusercontent.com/in/867647?v=4",
+        "__typename": "Bot"
+       }
+      },
+      {
+       "id": "PRR_kwDOKC_d",
+       "bodyHTML": "",
+       "createdAt": "2026-11-20T15:24:54Z",
+       "url": "https://github.com/o/r/pull/3044#pullrequestreview-5995079386",
+       "state": "APPROVED",
+       "author": {
+        "login": "user-2",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1?v=4",
+        "__typename": "User"
+       }
+      }
+     ]
+    },
+    "reviewThreads": {
+     "pageInfo": {
+      "hasNextPage": false,
+      "endCursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMS0yM1QxODo0Mjo1NVrOuwG6YA=="
+     },
+     "nodes": [
+      {
+       "id": "PRRT_kwDOKC_",
+       "isResolved": true,
+       "isOutdated": true,
+       "path": "pkg/x/schema_evolution.go",
+       "line": null,
+       "startLine": null,
+       "diffSide": "RIGHT",
+       "comments": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "id": "PRRC_kwDOKC_",
+          "bodyHTML": "<p dir=\"auto\"><a href=\"\"><img alt=\"P1\" src=\"https://camo.githubusercontent.com/a7b9b99cff6cd0a6855cb4831e99f3dd0f330f004037ba802705f870a0acdf4e/68747470733a2f2f6772657074696c652d7374617469632d6173736574732e73332e616d617a6f6e6177732e636f6d2f6261646765732f70312e7376673f763d39\" align=\"top\" data-canonic",
+          "createdAt": "2026-11-23T18:22:13Z",
+          "url": "https://github.com/o/r/pull/3055#discussion_r4670106709",
+          "diffHunk": "r\n+\t\t\t\t}\n+\t\t\t}\n+\t\t\tannotatedHook, err := ansisql.AddAnnotationComment(ctx, hookQuery, asset.Name, \"pre_hook\", p.Name)\n+\t\t\tif err != nil {\n+\t\t\t\treturn nil, nil, err\n+\t\t\t}\n+\t\t\tif err := conn.RunQueryWithoutResult(query.WithQueryType(ctx, \"pre_hook\"), annotatedHook); err != nil {\n+\t\t\t\treturn nil, nil, err\n+\t\t\t}\n+\t\t}\n+\t\tcopied := *renderAsset\n+\t\tcopied.Hooks.Pre = nil\n+\t\teffectiveRenderAsset = &copied",
+          "author": {
+           "login": "greptile-apps",
+           "avatarUrl": "https://avatars.githubusercontent.com/in/867647?v=4",
+           "__typename": "Bot"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "PRRT_kwDOKC_",
+       "isResolved": true,
+       "isOutdated": false,
+       "path": "pkg/x/operator.go",
+       "line": 157,
+       "startLine": 150,
+       "diffSide": "RIGHT",
+       "comments": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "id": "PRRC_kwDOKC_",
+          "bodyHTML": "<p dir=\"auto\"><a href=\"\"><img alt=\"P1\" src=\"https://camo.githubusercontent.com/a7b9b99cff6cd0a6855cb4831e99f3dd0f330f004037ba802705f870a0acdf4e/68747470733a2f2f6772657074696c652d7374617469632d6173736574732e73332e616d617a6f6e6177732e636f6d2f6261646765732f70312e7376673f763d39\" align=\"top\" data-canonic",
+          "createdAt": "2026-11-23T18:22:13Z",
+          "url": "https://github.com/o/r/pull/3055#discussion_r4670106728",
+          "diffHunk": "\n+\t\tif err != nil {\n+\t\t\treturn err\n+\t\t}\n+\t\tmaterialized, err := o.materializer.Render(renderAsset, rawQuery)\n+\t\tif err != nil {\n+\t\t\treturn err\n+\t\t}\n+\t\tif plan.TableExists && len(plan.IncomingColumns) > 0 {\n+\t\t\tmaterialized = schemaevolution.InjectInsertColumnList(\n+\t\t\t\tbigQuerySQLDialect,\n+\t\t\t\tmaterialized,\n+\t\t\t\tt.Name,\n+\t\t\t\tschemaevolution.QuoteBacktickIdentifier,\n+\t\t\t\tplan.IncomingColumns,\n+\t\t\t)",
+          "author": {
+           "login": "greptile-apps",
+           "avatarUrl": "https://avatars.githubusercontent.com/in/867647?v=4",
+           "__typename": "Bot"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "PRRT_kwDOKC_",
+       "isResolved": true,
+       "isOutdated": false,
+       "path": "pkg/x/query.go",
+       "line": 388,
+       "startLine": 359,
+       "diffSide": "RIGHT",
+       "comments": {
+        "pageInfo": {
+         "hasNextPage": false
+        },
+        "nodes": [
+         {
+          "id": "PRRC_kwDOKC_",
+          "bodyHTML": "<p dir=\"auto\"><a href=\"\"><img alt=\"P2\" src=\"https://camo.githubusercontent.com/7e47c9613406aca1173f09b30d9d9ae0938a504fddfe42e5593850b85c537861/68747470733a2f2f6772657074696c652d7374617469632d6173736574732e73332e616d617a6f6e6177732e636f6d2f6261646765732f70322e7376673f763d39\" align=\"top\" data-canonic",
+          "createdAt": "2026-11-23T18:22:13Z",
+          "url": "https://github.com/o/r/pull/3055#discussion_r4670106758",
+          "diffHunk": "oVal, ok := validator.(schemaEvolutionValidator); ok {\n+\t\t\t\t\tif evoErr := evoVal.ValidateSchemaEvolution(query.WithQueryType(ctx, query.QueryTypeDryRun), materializedTask, rawQuery); evoErr != nil {\n+\t\t\t\t\t\tmu.Lock()\n+\t\t\t\t\t\tissues = append(issues, &Issue{\n+\t\t\t\t\t\t\tTask:        task,\n+\t\t\t\t\t\t\tDescription: fmt.Sprintf(\"Invalid query found: %s\", evoErr),\n+\t\t\t\t\t\t})\n+\t\t\t\t\t\tmu.Unlock()\n+\t\t\t\t\t}\n+\t\t\t\t\treturn",
+          "author": {
+           "login": "greptile-apps",
+           "avatarUrl": "https://avatars.githubusercontent.com/in/867647?v=4",
+           "__typename": "Bot"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}
