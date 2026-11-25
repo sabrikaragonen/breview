@@ -20,11 +20,11 @@
 .pending-list { margin-bottom: 8px; }
 .pending-list > .pending-card + .pending-card { margin-top: 8px; }
 
-/* gutter marker and card badge */
+/* gutter marker and card badge (top right corner: the lower corners belong to review threads and validation) */
 .cmt-pend { position: absolute; top: 1px; right: 3px; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--r-sm); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; background: transparent; color: var(--accent); }
 .cmt-pend:hover { background: var(--accent-subtle); }
 .cmt-marker ~ .cmt-pend { right: 20px; }
-.cbadge.pending { right: auto; left: 10px; background: var(--card-bg); color: var(--accent); border: 1px dashed var(--accent); box-shadow: var(--shadow); }
+.cbadge.pending { top: -9px; bottom: auto; right: 10px; left: auto; background: var(--card-bg); color: var(--accent); border: 1px dashed var(--accent); box-shadow: var(--shadow); }
 .cbadge.pending.has-outdated { color: var(--modified); border-color: var(--modified); }
 
 /* the dialog */
@@ -55,3 +55,17 @@
 .rd-problem { margin-right: auto; }
 .rd-foot .btn[disabled] { opacity: 0.55; cursor: default; }
 .rd-note { margin: -6px 0 0; padding: 6px 10px; border-radius: var(--r); background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+
+/* top bar: the folded forms used below 2100px (summary menu) and 1380px ("⋯" menu) */
+.topbar { gap: 12px; }
+.tb-left { min-width: 0; }
+.tb-right { min-width: 0; gap: 8px; }
+.chip-sum { gap: 6px; font-variant-numeric: tabular-nums; }
+.chip-sum .sum-added { color: var(--added); }
+.chip-sum .sum-modified { color: var(--modified); }
+.chip-sum .sum-removed { color: var(--removed); }
+.sum-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; max-width: 300px; }
+.more-list { display: flex; flex-direction: column; gap: 6px; padding: 10px; min-width: 220px; }
+.more-list .btn { justify-content: space-between; }
+.progress.compact .bar { width: 36px; }
+.chip-review { white-space: nowrap; }

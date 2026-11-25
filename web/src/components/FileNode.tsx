@@ -7,10 +7,15 @@ import type { LaidSection } from "../lib/fileLayout";
 import { ThreadBadge } from "./AssetNode";
 import { PendingBadge } from "./PendingBadge";
 import { ChevronIcon, FileIcon } from "./icons";
+import { UpdatedBadge } from "./UpdatedMarker";
 
 export interface FileNodeData extends Record<string, unknown> {
   file: ChangedFile;
   viewed: boolean;
+  /** viewed before, changed since */
+  updated?: boolean;
+  /** shown for context only (outside the active filter) */
+  dim?: boolean;
   threads: { open: number; total: number } | undefined;
   /** keyboard focus reached the card: bring it into view */
   onKeyboardFocus: (id: string) => void;
@@ -37,7 +42,7 @@ export type LaneFlowNode = Node<LaneNodeData, "lane">;
 export const fileKind = (c: ChangedFile): "added" | "removed" | "modified" => (c.file.status === "renamed" ? "modified" : c.file.status);
 
 function FileView({ data, selected }: NodeProps<FileFlowNode>) {
-  const { file: c, viewed, threads, onKeyboardFocus } = data;
+  const { file: c, viewed, updated, dim, threads, onKeyboardFocus } = data;
   const kind = fileKind(c);
   const dir = parentDir(c.path);
   const f = c.file;
@@ -45,9 +50,9 @@ function FileView({ data, selected }: NodeProps<FileFlowNode>) {
   return (
     <button
       type="button"
-      className={`fcard nokey st-${kind}${selected ? " is-selected" : ""}`}
+      className={`fcard nokey st-${kind}${selected ? " is-selected" : ""}${updated ? " is-updated" : ""}${dim ? " is-dim" : ""}`}
       title={f.oldPath && f.oldPath !== f.path ? `${f.oldPath} → ${f.path}` : c.path}
-      aria-label={`${c.path}, ${label}${viewed ? ", viewed" : ""}`}
+      aria-label={`${c.path}, ${label}${updated ? ", updated since viewed" : viewed ? ", viewed" : ""}`}
       aria-pressed={selected}
       // clicking must not focus (and so browser-scroll) a card that is partly outside the canvas; keyboard focus is unaffected
       onMouseDown={(e) => e.preventDefault()}
@@ -58,6 +63,7 @@ function FileView({ data, selected }: NodeProps<FileFlowNode>) {
       <span className="fcard-row">
         <span className="fcard-icon"><FileIcon /></span>
         <span className="fcard-name">{baseName(c.path)}</span>
+        {updated && <UpdatedBadge />}
         {viewed && (
           <span className="viewed-mark" title="Viewed" aria-label="Viewed">
             ✓

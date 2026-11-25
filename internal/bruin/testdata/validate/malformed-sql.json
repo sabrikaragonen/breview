@@ -1,0 +1,15 @@
+[
+  {
+    "pipeline": "integration_test_malformed",
+    "issues": {
+      "malformed": [
+        {
+          "asset": "malformed",
+          "description": "failed to get missing dependencies: failed to get used tables: Error tokenizing 'S_ELECT_ !! 1 GROUP BY'",
+          "context": [],
+          "severity": "warning"
+        }
+      ]
+    }
+  }
+]

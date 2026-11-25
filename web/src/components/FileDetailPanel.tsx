@@ -5,6 +5,9 @@ import { STATUS_LABEL } from "../lib/format";
 import { DiffView, FormatToggle, useDiffFormat } from "./DiffView";
 import { fileKind } from "./FileNode";
 import { ReviewComments } from "./ReviewComments";
+import { InterdiffView, SinceToggle } from "./InterdiffView";
+import { UpdatedNote } from "./UpdatedMarker";
+import type { ViewedEntry } from "../types/since";
 
 interface Props {
   item: ChangedFile;
@@ -12,18 +15,23 @@ interface Props {
   /** inline review threads on this file, unresolved first */
   threads: Thread[];
   viewed: boolean;
+  /** the stored viewed entry when the file changed after it was viewed; null otherwise */
+  updated?: ViewedEntry | null;
+  /** current head commit of the review */
+  headSha?: string;
   onToggleViewed: () => void;
   onClose: () => void;
   onToggleWide: () => void;
 }
 
 /** The right-hand panel for a changed file that is not an asset: header, the diff, its review threads. */
-export function FileDetailPanel({ item, prUrl, threads, viewed, onToggleViewed, onClose, onToggleWide }: Props) {
+export function FileDetailPanel({ item, prUrl, threads, viewed, updated, headSha, onToggleViewed, onClose, onToggleWide }: Props) {
   const f = item.file;
   const commentPaths = f.oldPath ? [item.path, f.oldPath] : [item.path];
   const kind = fileKind(item);
   const [format, setFormat] = useDiffFormat();
   const [copied, setCopied] = useState(false);
+  const [since, setSince] = useState(true);
   const [ghUrl, setGhUrl] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -79,19 +87,23 @@ export function FileDetailPanel({ item, prUrl, threads, viewed, onToggleViewed, 
         <label className="viewed-check">
           <input type="checkbox" checked={viewed} onChange={onToggleViewed} /> Mark as viewed
         </label>
+        {updated && <UpdatedNote entry={updated} />}
       </div>
 
       <div className="detail-body">
         <div>
           <div className="sec-head">
             <h4>File changes</h4>
-            {textual && (
+            {(textual || (updated && headSha)) && (
               <span className="sec-tools">
+                {updated && headSha && <SinceToggle since={since} onChange={setSince} />}
                 <FormatToggle format={format} onChange={setFormat} />
               </span>
             )}
           </div>
-          {f.binary ? (
+          {updated && headSha && since ? (
+            <InterdiffView files={[f]} from={updated.headSha} to={headSha} format={format} split={false} />
+          ) : f.binary ? (
             <p className="muted pad">Binary file{f.status === "added" ? " added" : f.status === "removed" ? " removed" : " changed"}: there is no textual diff to show.</p>
           ) : !textual ? (
             <p className="muted pad">No textual changes{f.status === "renamed" ? " (the file was only renamed)" : ""}.</p>

@@ -1,0 +1,15 @@
+[
+  {
+    "pipeline": "integration_test",
+    "issues": {
+      "python_asset": [
+        {
+          "asset": "python_asset",
+          "description": "Hooks are currently supported only for SQL assets. Hooks defined on Python assets are ignored during execution.",
+          "context": [],
+          "severity": "critical"
+        }
+      ]
+    }
+  }
+]

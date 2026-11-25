@@ -5,7 +5,8 @@ export interface Adjacency {
   down: Map<string, string[]>;
 }
 
-export const isChanged = (n: AssetNode): boolean => n.status !== "unchanged";
+/** Changed assets: added, removed or modified, plus unchanged files whose rendered query changed ("rendered only"). */
+export const isChanged = (n: AssetNode): boolean => n.status !== "unchanged" || n.renderedOnly === true;
 
 export function buildAdjacency(nodes: AssetNode[], edges: Edge[]): Adjacency {
   const up = new Map<string, string[]>();

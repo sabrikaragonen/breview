@@ -32,7 +32,7 @@ await session('', [pend('a', 20, { anchor: '' }), pend('b', 22, { path: 'pipelin
   assert.equal(await p.locator('.review-dialog').count(), 0);
   assert.equal(await count(p), '0');
   assert.equal(await p.evaluate((k) => localStorage.getItem(k), KEY), null);
-  await p.waitForSelector('.chip-review'); assert.equal(await p.locator('.chip-review').innerText(), 'You commented');
+  await p.waitForSelector('.chip-review'); assert.match(await p.locator('.chip-review').innerText(), /^(You c|C)ommented$/);
   await p.locator('.react-flow__node').filter({ hasText: 'staging.orders' }).first().click();
   await p.waitForSelector('.d2h-diff-table'); await p.waitForTimeout(500);
   assert.ok(await p.locator('.threads .thread').filter({ hasText: 'comment a' }).count() >= 1, 'thread spliced in');
@@ -44,11 +44,13 @@ await session('', null, async (p) => {
   await openDialog(p);
   assert.equal(await p.getByRole('button', { name: 'Submit review' }).isDisabled(), true); // comment needs something
   await p.getByLabel('Approve', { exact: false }).first().check();
-  assert.match(await p.locator('.rd-warn').innerText(), /not viewed 35 of 35/);
+  const topTotal = (await p.locator('.progress .small').innerText()).match(/\/\s*(\d+)/)[1];
+  assert.match(await p.locator('.rd-warn').innerText(), new RegExp(`not viewed ${topTotal} of ${topTotal}`)); // same count as the top bar (rendered-only nodes included)
+  assert.match(await p.locator('.rd-progress').innerText(), new RegExp(`0 of ${topTotal} `));
   await p.screenshot({ path: `${process.env.SHOTS || 'shots'}/submit-review-06-approve-${tag}.png` });
   await p.keyboard.press('Meta+Enter');
   await p.waitForSelector('.toast.rich.ok'); assert.match(await p.locator('.toast.rich').innerText(), /Approved/);
-  await p.waitForSelector('.chip-review'); assert.equal(await p.locator('.chip-review').innerText(), 'You approved');
+  await p.waitForSelector('.chip-review'); assert.match(await p.locator('.chip-review').innerText(), /^(You a|A)pproved$/);
 });
 
 // 3. request changes needs a summary
@@ -60,7 +62,7 @@ await session('', [pend('a', 20)], async (p) => {
   await p.getByLabel('Review summary').fill('Please fix the join.');
   await p.getByRole('button', { name: 'Request changes' }).click();
   await p.waitForSelector('.toast.rich.ok'); assert.match(await p.locator('.toast.rich').innerText(), /Changes requested/);
-  await p.waitForSelector('.chip-review'); assert.equal(await p.locator('.chip-review').innerText(), 'You requested changes');
+  await p.waitForSelector('.chip-review'); assert.match(await p.locator('.chip-review').innerText(), /^(You requested changes|Changes req\.)$/);
 });
 
 // 4. own PR: approve and request changes are disabled with the reason

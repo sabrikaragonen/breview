@@ -6,6 +6,6 @@ export async function open(opts = {}) {
   const p = await ctx.newPage();
   const writes = [];
   await p.route('**/api/**', (r) => { if (r.request().method() !== 'GET') { writes.push(r.request().method() + ' ' + r.request().url()); return r.abort(); } return r.continue(); });
-  const errs = []; p.on('pageerror', (e) => errs.push(String(e))); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  const errs = []; p.on('pageerror', (e) => errs.push(String(e))); p.on('console', (m) => { if (m.type() === 'error' && !/502 \(Bad Gateway\)/.test(m.text())) errs.push(m.text()); }); // 502s: the dev server has no backend for the update and CI checks
   return { b, ctx, p, writes, errs };
 }

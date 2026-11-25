@@ -3,13 +3,20 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import type { AssetNode as AssetNodeModel } from "../types";
 import { middleTruncate, STATUS_ICON, STATUS_LABEL } from "../lib/format";
 import type { ChangedFile } from "../lib/files";
+import type { PipelineIssueInfo } from "../lib/validation";
 import { FileIcon } from "./icons";
 import { PendingBadge } from "./PendingBadge";
+import { causeHint, renderedBadge } from "../lib/rendered";
+import { PipelineValidationChip } from "./PipelineValidationChip";
+import { ValidationBadge } from "./ValidationBadge";
+import { UpdatedBadge } from "./UpdatedMarker";
 
 export interface AssetNodeData extends Record<string, unknown> {
   asset: AssetNodeModel;
   dim: boolean;
   viewed: boolean;
+  /** viewed before, changed since */
+  updated?: boolean;
   hiddenCount: number;
   /** inline review threads on this asset's files */
   threads: { open: number; total: number } | undefined;
@@ -22,7 +29,7 @@ export interface PipelineGroupData extends Record<string, unknown> {
   changed: number;
   hasError: boolean;
   /** the pipeline's changed pipeline.yml, shown as a chip in the header */
-  definition?: { file: ChangedFile; viewed: boolean; selected: boolean; threads: { open: number; total: number } | undefined };
+  definition?: { file: ChangedFile; viewed: boolean; updated?: boolean; selected: boolean; threads: { open: number; total: number } | undefined };
   onSelectFile?: (id: string) => void;
   /** the pipeline has no asset on the canvas */
   orphan?: boolean;
@@ -30,12 +37,16 @@ export interface PipelineGroupData extends Record<string, unknown> {
   row?: { x: number; y: number; width: number; total: number; hidden: number; expanded: boolean } | null;
   onToggleKey?: (key: string, expanded: boolean) => void;
   pipelineId?: string;
+  /** pipeline-level validation issues, or a validation that could not run */
+  validation?: PipelineIssueInfo;
+  onOpenValidation?: () => void;
 }
 export type GroupFlowNode = Node<PipelineGroupData, "pipelineGroup">;
 
 export function visualKind(n: AssetNodeModel): keyof typeof STATUS_LABEL {
   if (n.external) return "external";
   if (n.status !== "unchanged") return n.status;
+  if (n.renderedOnly) return "rendered";
   return n.impacted ? "impacted" : "unchanged";
 }
 
@@ -90,12 +101,15 @@ export function ThreadBadge({ threads }: { threads: { open: number; total: numbe
 }
 
 function AssetNodeView({ data, selected }: NodeProps<AssetFlowNode>) {
-  const { asset: n, dim, viewed, hiddenCount, threads, onExpand } = data;
+  const { asset: n, dim, viewed, updated, hiddenCount, threads, onExpand } = data;
   const kind = visualKind(n);
   const { adds, dels } = nodeDelta(n);
   const hints = changeHints(n);
+  const badge = renderedBadge(n, { adds, dels });
+  const cause = kind === "rendered" ? causeHint(n) : null;
+  if (cause) hints.unshift(cause);
   return (
-    <div className={`asset st-${kind}${selected ? " is-selected" : ""}${dim ? " is-dim" : ""}`} title={n.name}>
+    <div className={`asset st-${kind}${selected ? " is-selected" : ""}${dim ? " is-dim" : ""}${updated ? " is-updated" : ""}`} title={n.name}>
       <Handle type="target" position={Position.Left} className="rf-handle" isConnectable={false} />
       <div className="asset-row">
         <span className="asset-name">{middleTruncate(n.name, 26)}</span>
@@ -111,7 +125,13 @@ function AssetNodeView({ data, selected }: NodeProps<AssetFlowNode>) {
             <span className="plus">+{adds}</span> <span className="minus">−{dels}</span>
           </span>
         )}
+        {badge && (
+          <span className={`tag tag-rendered-mini${badge.tone === "error" ? " is-error" : ""}`} title={badge.title}>
+            {badge.text}
+          </span>
+        )}
         {hints.length > 0 && <span className="hints">{hints.slice(0, 3).join(" · ")}</span>}
+        {updated && <UpdatedBadge />}
         {viewed && (
           <span className="viewed-mark" title="Viewed" aria-label="Viewed">
             ✓
@@ -134,6 +154,7 @@ function AssetNodeView({ data, selected }: NodeProps<AssetFlowNode>) {
       )}
       <ThreadBadge threads={threads} />
       <PendingBadge id={n.id} />
+      <ValidationBadge issues={n.issues} />
       <Handle type="source" position={Position.Right} className="rf-handle" isConnectable={false} />
     </div>
   );
@@ -150,6 +171,7 @@ function GroupView({ data }: NodeProps<GroupFlowNode>) {
         {data.changed > 0 && <span className="pgroup-count">{data.changed} changed</span>}
         {data.orphan && <span className="pgroup-note">no asset changes</span>}
         {data.hasError && <span className="pgroup-warn" title="Parse errors in this pipeline">⚠ parse error</span>}
+        {data.validation && <PipelineValidationChip info={data.validation} onOpen={data.onOpenValidation} />}
         {def && (
           <button
             type="button"
@@ -169,6 +191,7 @@ function GroupView({ data }: NodeProps<GroupFlowNode>) {
             <span className="delta">
               <span className="plus">+{def.file.file.additions}</span> <span className="minus">−{def.file.file.deletions}</span>
             </span>
+            {def.updated && <UpdatedBadge />}
             {def.viewed && <span className="viewed-mark" title="Viewed" aria-label="Viewed">✓</span>}
             <ThreadBadge threads={def.threads} />
             <PendingBadge id={def.file.id} />

@@ -13,11 +13,12 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { AssetNode, Edge, Pipeline } from "../types";
-import { ancestors, descendants, type Adjacency } from "../lib/graph";
+import { ancestors, descendants, isChanged, type Adjacency } from "../lib/graph";
 import { panTarget } from "../lib/viewport";
 import { layoutGraph, NODE_H, NODE_W } from "../lib/layout";
 import { FILE_H, FILE_W, LANE_FOCUS_ID, layoutCanvas, type FileSpecs } from "../lib/fileLayout";
 import type { Classified } from "../lib/files";
+import type { PipelineIssueInfo } from "../lib/validation";
 import { AssetNodeCard, PipelineGroup, visualKind, type AssetFlowNode, type GroupFlowNode } from "./AssetNode";
 import { FileCard, FileMoreCard, LaneNode, fileKind, type FileFlowNode, type LaneFlowNode, type MoreFlowNode } from "./FileNode";
 
@@ -38,6 +39,10 @@ interface Props {
   threadCounts: ReadonlyMap<string, { open: number; total: number }>;
   selectedId: string | null;
   viewed: ReadonlySet<string>;
+  /** viewed before, changed since */
+  updated?: ReadonlySet<string>;
+  /** shown only as context of the active filter: drawn dimmed */
+  dimmed?: ReadonlySet<string>;
   focus: FocusRequest | null;
   /** changes whenever the user switches scope/pipeline, triggering a fit-view */
   fitKey: string;
@@ -51,6 +56,8 @@ interface Props {
   onFocusNode: (id: string) => void;
   onSelect: (id: string | null) => void;
   onExpand: (id: string) => void;
+  /** pipeline-level validation issues for the group headers, and how to open the list */
+  validation?: { pipelines: ReadonlyMap<string, PipelineIssueInfo>; onOpen: () => void };
 }
 
 const MINIMAP_COLOR: Record<string, string> = {
@@ -58,12 +65,13 @@ const MINIMAP_COLOR: Record<string, string> = {
   removed: "var(--removed)",
   modified: "var(--modified)",
   impacted: "var(--impacted)",
+  rendered: "var(--rendered)",
   unchanged: "var(--minimap-neutral)",
   external: "var(--minimap-neutral)",
 };
 
 export function Graph(props: Props) {
-  const { nodes, edges, pipelines, adj, visible, hiddenCounts, threadCounts, selectedId, viewed, focus, fitKey, fileSpecs, classified, onToggleKey, onToggleLane, onFocusNode, onSelect, onExpand } = props;
+  const { nodes, edges, pipelines, adj, visible, hiddenCounts, threadCounts, selectedId, viewed, updated, dimmed, focus, fitKey, fileSpecs, classified, onToggleKey, onToggleLane, onFocusNode, onSelect, onExpand, validation } = props;
   const rf = useReactFlow();
 
   const visibleNodes = useMemo(() => nodes.filter((n) => visible.has(n.id)), [nodes, visible]);
@@ -91,7 +99,7 @@ export function Graph(props: Props) {
     const pipeById = new Map(pipelines.map((p) => [p.id, p]));
     for (const g of layout.groups) {
       const p = pipeById.get(g.id);
-      const changed = visibleNodes.filter((n) => n.pipelineId === g.id && n.status !== "unchanged").length;
+      const changed = visibleNodes.filter((n) => n.pipelineId === g.id && isChanged(n)).length;
       const def = fileSpecs.groups.find((x) => x.pipelineId === g.id)?.hasDefinition ? classified.definitions.get(g.id) : undefined;
       const gn: GroupFlowNode = {
         id: `pipeline:${g.id}`,
@@ -106,7 +114,8 @@ export function Graph(props: Props) {
           row: g.row ? { ...g.row, x: g.row.x - g.x, y: g.row.y - g.y } : null,
           onToggleKey,
           onSelectFile: onSelect,
-          ...(def ? { definition: { file: def, viewed: viewed.has(def.id), selected: def.id === selectedId, threads: threadCounts.get(def.id) } } : {}),
+          ...(validation?.pipelines.has(g.id) ? { validation: validation.pipelines.get(g.id), onOpenValidation: validation.onOpen } : {}),
+          ...(def ? { definition: { file: def, viewed: viewed.has(def.id), updated: updated?.has(def.id), selected: def.id === selectedId, threads: threadCounts.get(def.id) } } : {}),
         },
         style: { width: g.width, height: g.height },
         width: g.width,
@@ -129,8 +138,9 @@ export function Graph(props: Props) {
         ...(g ? { parentId: `pipeline:${g.id}` } : {}),
         data: {
           asset: n,
-          dim: pathSet !== null && !pathSet.has(n.id),
+          dim: (pathSet !== null && !pathSet.has(n.id)) || (dimmed?.has(n.id) ?? false),
           viewed: viewed.has(n.id),
+          updated: updated?.has(n.id),
           hiddenCount: hiddenCounts.get(n.id) ?? 0,
           threads: threadCounts.get(n.id),
           onExpand,
@@ -177,7 +187,7 @@ export function Graph(props: Props) {
         type: "file",
         position,
         parentId: it.parent,
-        data: { file: cf, viewed: viewed.has(it.id), threads: threadCounts.get(it.id), onKeyboardFocus: onFocusNode },
+        data: { file: cf, viewed: viewed.has(it.id), updated: updated?.has(it.id), dim: dimmed?.has(it.id), threads: threadCounts.get(it.id), onKeyboardFocus: onFocusNode },
         selected: it.id === selectedId,
         draggable: false,
         focusable: false,
@@ -187,7 +197,7 @@ export function Graph(props: Props) {
       out.push(fnode);
     }
     return out;
-  }, [layout, visibleNodes, posById, groupMode, pipelines, pathSet, viewed, hiddenCounts, threadCounts, selectedId, onExpand, onSelect, onToggleKey, onToggleLane, onFocusNode, classified, fileSpecs.groups]);
+  }, [layout, visibleNodes, posById, groupMode, pipelines, pathSet, viewed, updated, dimmed, hiddenCounts, threadCounts, selectedId, onExpand, onSelect, onToggleKey, onToggleLane, onFocusNode, classified, fileSpecs.groups, validation]);
 
   const flowEdges = useMemo<FlowEdge[]>(
     () =>

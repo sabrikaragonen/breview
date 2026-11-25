@@ -6,6 +6,13 @@ import { DiffView, FormatToggle, SplitToggle, hasSections, useDiffFormat, useSpl
 import { FileViewer } from "./FileViewer";
 import { visualKind } from "./AssetNode";
 import { ReviewComments } from "./ReviewComments";
+import { RenderedDiff, RenderedOnlyNote, ViewToggle, useDiffView } from "./RenderedDiff";
+import { hasRenderedView } from "../lib/rendered";
+import { ValidationSection } from "./ValidationSection";
+import type { ValidationIssue } from "../types/validation";
+import { InterdiffView, SinceToggle } from "./InterdiffView";
+import { UpdatedNote } from "./UpdatedMarker";
+import type { ViewedEntry } from "../types/since";
 
 interface Props {
   node: AssetNode;
@@ -16,11 +23,19 @@ interface Props {
   changedAncestors: string[];
   /** inline review threads on this asset's files, unresolved first */
   threads: Thread[];
+  /** `bruin validate` issues of this asset, new first */
+  issues?: ValidationIssue[];
   viewed: boolean;
+  /** the stored viewed entry when the item changed after it was viewed; null otherwise */
+  updated?: ViewedEntry | null;
+  /** current head commit of the review */
+  headSha?: string;
   onToggleViewed: () => void;
   onSelect: (id: string) => void;
   onClose: () => void;
   onToggleWide: () => void;
+  /** ids of the file cards that exist, to link the files that explain a rendered-only change */
+  fileIds?: { has(id: string): boolean };
 }
 
 function NodeList({ ids, byId, onSelect }: { ids: string[]; byId: ReadonlyMap<string, AssetNode>; onSelect: (id: string) => void }) {
@@ -46,6 +61,8 @@ export function DetailPanel(p: Props) {
   const [format, setFormat] = useDiffFormat();
   const [split, setSplit] = useSplitSections();
   const [copied, setCopied] = useState(false);
+  const [diffView, setDiffView] = useDiffView();
+  const [since, setSince] = useState(true);
   const kind = visualKind(n);
 
   const copy = () => {
@@ -62,6 +79,8 @@ export function DetailPanel(p: Props) {
   const hasDiff = n.files.length > 0;
   const commentPaths = [...(n.path ? [n.path] : []), ...n.files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]))];
   const fileSide = n.status === "removed" ? "base" : "head";
+  const hasRendered = hasRenderedView(n.rendered);
+  const showRendered = hasRendered && diffView === "rendered";
 
   return (
     <div className="detail">
@@ -90,6 +109,7 @@ export function DetailPanel(p: Props) {
             <input type="checkbox" checked={p.viewed} onChange={p.onToggleViewed} /> Mark as viewed
           </label>
         )}
+        {p.updated && <UpdatedNote entry={p.updated} />}
       </div>
 
       <div className="detail-body">
@@ -101,7 +121,11 @@ export function DetailPanel(p: Props) {
           </div>
         )}
 
+        {n.renderedOnly && <RenderedOnlyNote node={n} fileIds={p.fileIds} onSelect={p.onSelect} />}
+
         <ChangeSummary node={n} onSelect={p.onSelect} knownIds={new Set(p.byId.keys())} />
+
+        <ValidationSection issues={p.issues ?? []} />
 
         <ReviewComments threads={p.threads} paths={commentPaths} />
 
@@ -110,11 +134,30 @@ export function DetailPanel(p: Props) {
             <div className="sec-head">
               <h4>File changes</h4>
               <span className="sec-tools">
-                {n.files.some(hasSections) && <SplitToggle split={split} onChange={setSplit} />}
+                {hasRendered && <ViewToggle view={diffView} onChange={setDiffView} />}
+                {!showRendered && p.updated && p.headSha && <SinceToggle since={since} onChange={setSince} />}
+                {!showRendered && n.files.some(hasSections) && <SplitToggle split={split} onChange={setSplit} />}
                 <FormatToggle format={format} onChange={setFormat} />
               </span>
             </div>
-            <DiffView files={n.files} format={format} split={split} />
+            {n.rendered?.status === "skipped" && <p className="muted small rendered-same">No rendered view: {n.rendered.note ?? "not a SQL asset"}.</p>}
+            {showRendered ? (
+              <RenderedDiff node={n} format={format} />
+            ) : p.updated && p.headSha && since ? (
+              <InterdiffView files={n.files} from={p.updated.headSha} to={p.headSha} format={format} split={split} />
+            ) : (
+              <DiffView files={n.files} format={format} split={split} />
+            )}
+          </div>
+        ) : n.renderedOnly && n.rendered ? (
+          <div>
+            <div className="sec-head">
+              <h4>Rendered query</h4>
+              <span className="sec-tools">
+                <FormatToggle format={format} onChange={setFormat} />
+              </span>
+            </div>
+            <RenderedDiff node={n} format={format} />
           </div>
         ) : (
           <div className="why">
