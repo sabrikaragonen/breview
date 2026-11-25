@@ -3,6 +3,9 @@ import type { ThemePref } from "../hooks/useTheme";
 import type { PRRef } from "../types";
 import type { Route } from "../lib/route";
 import { PRSwitcher } from "./PRSwitcher";
+import { BreakingChip } from "./BreakingChip";
+import type { ColumnImpact } from "../types/columns";
+import type { AssetNode } from "../types";
 
 /** PR navigation; absent in local mode (single review, no picker). */
 export interface TopBarNav {
@@ -26,6 +29,8 @@ interface Props {
   /** null when there is no conversation (local mode) or it is not loaded: the button is hidden */
   conversation: { count: number | null; onOpen: () => void } | null;
   onOpenFiles: () => void;
+  /** column-level changes (removed / renamed / retyped columns); the chip is hidden without any */
+  columnImpacts?: { impacts: readonly ColumnImpact[]; byId: ReadonlyMap<string, AssetNode>; onPick: (nodeId: string, column: string) => void };
   theme: ThemePref;
   onTheme: () => void;
   nav: TopBarNav | null;
@@ -33,7 +38,7 @@ interface Props {
 
 const THEME_ICON: Record<ThemePref, string> = { system: "◐", light: "☀", dark: "☾" };
 
-export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesCount, conversation, onOpenFiles, theme, onTheme, nav }: Props) {
+export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesCount, conversation, onOpenFiles, columnImpacts, theme, onTheme, nav }: Props) {
   const { pr, summary } = review;
   const a = summary.assets;
   const pct = total ? Math.round((reviewed / total) * 100) : 0;
@@ -63,6 +68,7 @@ export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesC
           <span className="chip c-modified">{a.modified} modified</span>
           <span className="chip c-removed">{a.removed} removed</span>
           <span className="chip c-impacted">{a.impacted} impacted</span>
+          {columnImpacts && <BreakingChip impacts={columnImpacts.impacts} byId={columnImpacts.byId} onPick={columnImpacts.onPick} />}
           <span className="chip">{summary.filesChanged} files</span>
           {otherFiles > 0 && (
             <button type="button" className="chip chip-btn" onClick={onGoToLane} title="Jump to the changed files that are not part of an asset or a pipeline">

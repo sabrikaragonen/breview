@@ -25,6 +25,8 @@ import { GraphToolbar } from "./components/GraphToolbar";
 import { DetailPanel } from "./components/DetailPanel";
 import { FileDetailPanel } from "./components/FileDetailPanel";
 import { ConversationDrawer } from "./components/ConversationDrawer";
+import { useColumnReview } from "./hooks/useColumnReview";
+import { ColumnsContext } from "./components/ColumnsContext";
 import { FilesDrawer, FilesList, filesCount, type FilesContent } from "./components/FilesDrawer";
 
 type ConfigState = { phase: "loading" } | { phase: "error"; message: string } | { phase: "ready"; config: AppConfig };
@@ -165,7 +167,9 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
   const pipeById = useMemo(() => new Map(review.pipelines.map((p) => [p.id, p])), [review]);
   const stats = useMemo(() => pipelineStats(review.pipelines, review.nodes), [review]);
   const order = useMemo(() => changedOrder(review.nodes, review.edges), [review]);
-  const visible = useMemo(() => computeScope(review.nodes, adj, { mode, expanded, pipelineId }), [review, adj, mode, expanded, pipelineId]);
+  const scoped = useMemo(() => computeScope(review.nodes, adj, { mode, expanded, pipelineId }), [review, adj, mode, expanded, pipelineId]);
+  const col = useColumnReview(review, byId);
+  const visible = useMemo(() => col.filterVisible(scoped), [col, scoped]);
   const hiddenCounts = useMemo(() => hiddenNeighbourCounts(visible, adj), [visible, adj]);
 
   const convData = conversation?.state.phase === "ready" ? conversation.state.data : null;
@@ -317,6 +321,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
         if (switcherOpen) setSwitcherOpen(false);
         else if (convOpen) setConvOpen(false);
         else if (filesOpen) setFilesOpen(false);
+        else if (col.active) col.setActive(null);
         else if (selectedId) setSelectedId(null);
         return;
       }
@@ -337,7 +342,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, filesOpen, convOpen, conversation, selectedId, setSelectedId, switcherOpen, nav]);
+  }, [step, filesOpen, convOpen, conversation, selectedId, setSelectedId, switcherOpen, nav, col]);
 
   // keep focus on a freshly deep-linked node
   const didInitialFocus = useRef(false);
@@ -376,6 +381,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
   const whyAncestors = useMemo(() => (selected && selected.impacted ? changedAncestors(selected.id, review.nodes, review.edges, adj) : []), [selected, review, adj]);
 
   return (
+    <ColumnsContext.Provider value={col.context((id) => select(id, { focus: true }))}>
     <div className="app">
       <TopBar
         review={review}
@@ -386,6 +392,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
         filesCount={filesCount(filesContent)}
         conversation={conversation && { count: convData ? conversationBadge(convData) : null, onOpen: () => { setFilesOpen(false); setConvOpen(true); } }}
         onOpenFiles={() => { setConvOpen(false); setFilesOpen(true); }}
+        {...(col.enabled && col.impacts.length > 0 ? { columnImpacts: { impacts: col.impacts, byId, onPick: (nodeId: string, column: string) => { select(nodeId, { focus: true }); col.setActive({ nodeId, column }); } } } : {})}
         theme={theme.pref}
         onTheme={theme.cycle}
         nav={
@@ -430,6 +437,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
                 <div className="gnote muted small">No Bruin assets changed in this PR. The changed files are below.</div>
               ) : (
                 <GraphToolbar
+                  {...(col.toolbar ? { columns: col.toolbar } : {})}
                   mode={mode}
                   onMode={changeMode}
                   pipelines={stats}
@@ -447,6 +455,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
               )}
               <div className="graph-wrap">
                 <Graph
+                  {...(col.graph ? { columns: col.graph } : {})}
                   nodes={review.nodes}
                   edges={review.edges}
                   pipelines={review.pipelines}
@@ -457,7 +466,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
                   selectedId={selectedValid ? selectedId : null}
                   viewed={viewed}
                   focus={focus}
-                  fitKey={`${mode}|${pipelineId ?? ""}|${filesShown}`}
+                  fitKey={`${mode}|${pipelineId ?? ""}|${filesShown}${col.toolbar?.breakingOnly ? "|breaking" : ""}`}
                   fileSpecs={specs}
                   classified={classified}
                   onToggleKey={toggleKey}
@@ -532,5 +541,6 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
       )}
       {filesOpen && <FilesDrawer content={filesContent} onClose={() => setFilesOpen(false)} />}
     </div>
+    </ColumnsContext.Provider>
   );
 }

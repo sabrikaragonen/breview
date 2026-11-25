@@ -160,6 +160,23 @@ base file. A section is only present if it has added/removed lines, and the sect
 `patch` of the file itself is unchanged. For new/deleted files the headers are kept, so a single section is not a
 self-consistent file creation/deletion.
 
+### Column-level review
+
+Each parsed pipeline is parsed a second time, in parallel, with `bruin internal parse-pipeline --column-lineage`. This is best effort: if it fails or the bruin version lacks the flag, the review still opens and shows declared columns only, labelled "lineage unknown". What it adds to the review JSON (all optional):
+
+- per node `columns` (status against the base side, declared vs produced by the query, upstream `sources`, a heuristic `passthrough`), `columnLineage` (`known` | `unknown`), `docIssues`, `preExistingUndocumented`, `breaking` and, for impacted assets, `impactLevel` (`column` | `none-detected` | `unknown`);
+- per review `columnImpacts` (removed, type-changed and probably renamed columns with the downstream assets and columns that use them, plus `unverified` assets that have no column lineage) and `columnLineage` (`available`, `reason`).
+
+What the bruin output can and cannot tell, found by running it on the public bruin templates and integration pipelines:
+
+- It lists the columns a SQL query produces, including ones missing from `columns:`, with the upstream columns each derives from. CTEs, joins, `select *` (expanded from the upstream's known columns) and Jinja (rendered) work; it does not say how a column is computed, so "passthrough" (same name, one source) is a heuristic.
+- Types and descriptions in its output are copied from upstream columns and types are guessed (a Snowflake `AVG_..._RATE` came back `BOOLEAN`), so declared fields are always taken from the plain parse and bruin's types are shown as inferred.
+- Column names come back in the warehouse's case (Snowflake: upper case); matching is case-insensitive.
+- Python, ingestr, R and sensor assets get no lineage; a SQL query it cannot analyse silently yields no columns. Both mean "unknown", never "no columns".
+- When a column is removed upstream, the lineage of the consumers that used it can come back empty. For assets the PR did not touch the base side's lineage is used as well.
+
+Documentation hints (`docIssues`) are advisory (`warning`/`info`, never errors) and can be hidden in the toolbar settings. Columns that were undocumented before the PR and did not change are only counted. Self-explanatory names (`id`, `created_at`, `updated_at`, `deleted_at`, `*_id`, `*_at`, `*_date`) are downgraded to `info`. Because the Review JSON changed, `SchemaVersion` in `internal/review/diskcache.go` needs a bump.
+
 ## HTTP API
 
 All errors are JSON `{"error": "..."}` with a 4xx/5xx status. `repo` must match `owner/repo`.

@@ -1,3 +1,5 @@
+import type { NodeColumns, ReviewColumns } from "./types/columns";
+
 export type Status = "added" | "removed" | "modified" | "unchanged";
 
 export interface PRInfo {
@@ -83,7 +85,7 @@ export interface AssetChanges {
   upstreams: { added: string[]; removed: string[] };
 }
 
-export interface AssetNode {
+export interface AssetNode extends NodeColumns {
   id: string;
   name: string;
   pipelineId: string | null;
@@ -105,7 +107,7 @@ export interface Edge {
   status: "added" | "removed" | "unchanged";
 }
 
-export interface Review {
+export interface Review extends ReviewColumns {
   pr: PRInfo;
   summary: Summary;
   pipelines: Pipeline[];

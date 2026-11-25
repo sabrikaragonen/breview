@@ -6,6 +6,7 @@ import { DiffView, FormatToggle, SplitToggle, hasSections, useDiffFormat, useSpl
 import { FileViewer } from "./FileViewer";
 import { visualKind } from "./AssetNode";
 import { ThreadList } from "./ThreadCard";
+import { ColumnBreaking, ColumnSection } from "./ColumnPanel";
 
 interface Props {
   node: AssetNode;
@@ -100,7 +101,9 @@ export function DetailPanel(p: Props) {
           </div>
         )}
 
+        <ColumnBreaking node={n} />
         <ChangeSummary node={n} onSelect={p.onSelect} knownIds={new Set(p.byId.keys())} />
+        <ColumnSection node={n} />
 
         {p.threads.length > 0 && (
           <div>

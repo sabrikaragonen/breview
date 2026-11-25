@@ -16,7 +16,24 @@ const MODES: { id: ScopeMode; label: string }[] = [
   { id: "full", label: "Full lineage" },
 ];
 
+/** Column-level controls; absent when the review has no column data. */
+export interface ColumnsToolbar {
+  show: boolean;
+  onShow: (v: boolean) => void;
+  /** number of assets involved in a breaking column change; the filter is offered when > 0 */
+  breakingCount: number;
+  breakingOnly: boolean;
+  onBreakingOnly: (v: boolean) => void;
+  /** some asset carries documentation findings; the setting is offered */
+  hasDocs: boolean;
+  showDocs: boolean;
+  onShowDocs: (v: boolean) => void;
+  /** why column lineage is missing, when it is */
+  lineageNote?: string;
+}
+
 interface Props {
+  columns?: ColumnsToolbar;
   mode: ScopeMode;
   onMode: (m: ScopeMode) => void;
   pipelines: PipelineStat[];
@@ -105,6 +122,7 @@ export function GraphToolbar(p: Props) {
           Files
         </button>
       )}
+      {p.columns && <ColumnControls c={p.columns} />}
       <span className="muted small nodecount">{p.visibleCount} shown</span>
       <div className="search">
         <input
@@ -158,5 +176,39 @@ export function GraphToolbar(p: Props) {
         )}
       </div>
     </div>
+  );
+}
+
+function ColumnControls({ c }: { c: ColumnsToolbar }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={`btn toggle${c.show ? " on" : ""}`} aria-pressed={c.show} onClick={() => c.onShow(!c.show)} title="List the columns on every asset card (changed ones first)">
+        Columns
+      </button>
+      {c.breakingCount > 0 && (
+        <button type="button" className={`btn toggle danger${c.breakingOnly ? " on" : ""}`} aria-pressed={c.breakingOnly} onClick={() => c.onBreakingOnly(!c.breakingOnly)} title="Show only the assets involved in a breaking column change">
+          Breaking only
+          <span className="count">{c.breakingCount}</span>
+        </button>
+      )}
+      <div className="col-settings">
+        <button type="button" className={`btn icon${open ? " on" : ""}`} aria-label="Column review settings" aria-expanded={open} title="Column review settings" onClick={() => setOpen(!open)}>
+          ⚙
+        </button>
+        {open && (
+          <div className="col-settings-pop" role="dialog" aria-label="Column review settings">
+            <label>
+              <input type="checkbox" checked={c.showDocs} onChange={(e) => c.onShowDocs(e.target.checked)} />
+              <span>
+                Show documentation hints
+                <span className="muted small"> (advisory, never errors){c.hasDocs ? "" : "; none in this PR"}</span>
+              </span>
+            </label>
+            {c.lineageNote && <p className="muted small">Column lineage: {c.lineageNote}</p>}
+          </div>
+        )}
+      </div>
+    </>
   );
 }

@@ -82,7 +82,7 @@ export function ChangeSummary({ node, onSelect, knownIds }: Props) {
           <FieldRows fields={c.fields} />
         </div>
       )}
-      {colCount > 0 && (
+      {colCount > 0 && !node.columns?.length && (
         <div>
           <h4>Columns <span className="count">{colCount}</span></h4>
           <table className="grid">

@@ -4,6 +4,8 @@ import type { AssetNode as AssetNodeModel } from "../types";
 import { middleTruncate, STATUS_ICON, STATUS_LABEL } from "../lib/format";
 import type { ChangedFile } from "../lib/files";
 import { FileIcon } from "./icons";
+import { CardColumns, type CardColsData } from "./CardColumns";
+import { impactLabel } from "../lib/columns";
 
 export interface AssetNodeData extends Record<string, unknown> {
   asset: AssetNodeModel;
@@ -13,6 +15,8 @@ export interface AssetNodeData extends Record<string, unknown> {
   /** inline review threads on this asset's files */
   threads: { open: number; total: number } | undefined;
   onExpand: (id: string) => void;
+  /** column-level review: absent when the review has no column data */
+  cols?: CardColsData;
 }
 export type AssetFlowNode = Node<AssetNodeData, "asset">;
 
@@ -89,13 +93,13 @@ export function ThreadBadge({ threads }: { threads: { open: number; total: numbe
 }
 
 function AssetNodeView({ data, selected }: NodeProps<AssetFlowNode>) {
-  const { asset: n, dim, viewed, hiddenCount, threads, onExpand } = data;
+  const { asset: n, dim, viewed, hiddenCount, threads, onExpand, cols } = data;
   const kind = visualKind(n);
   const { adds, dels } = nodeDelta(n);
   const hints = changeHints(n);
-  return (
-    <div className={`asset st-${kind}${selected ? " is-selected" : ""}${dim ? " is-dim" : ""}`} title={n.name}>
-      <Handle type="target" position={Position.Left} className="rf-handle" isConnectable={false} />
+  const showImpact = n.impacted && n.status === "unchanged" && n.impactLevel;
+  const head = (
+    <>
       <div className="asset-row">
         <span className="asset-name">{middleTruncate(n.name, 26)}</span>
         {n.type && <span className="badge-type">{n.type}</span>}
@@ -111,12 +115,45 @@ function AssetNodeView({ data, selected }: NodeProps<AssetFlowNode>) {
           </span>
         )}
         {hints.length > 0 && <span className="hints">{hints.slice(0, 3).join(" · ")}</span>}
+        {cols?.breakingNode && (
+          <span className="tag tag-breaking" title="Part of a breaking column change: a column was removed, renamed or retyped upstream and this asset uses it">
+            breaking
+          </span>
+        )}
+        {showImpact && n.impactLevel && (
+          <span className={`impact-level il-${n.impactLevel}`} title={`Column-level impact: ${impactLabel(n.impactLevel)}`}>
+            {n.impactLevel === "column" ? "column use" : n.impactLevel === "none-detected" ? "no column use" : "column use ?"}
+          </span>
+        )}
         {viewed && (
           <span className="viewed-mark" title="Viewed" aria-label="Viewed">
             ✓
           </span>
         )}
       </div>
+    </>
+  );
+  const expanded = Boolean(cols?.expanded && n.columns && n.columns.length > 0);
+  return (
+    <div className={`asset st-${kind}${selected ? " is-selected" : ""}${dim ? " is-dim" : ""}${expanded ? " has-cols" : ""}${cols && n.columns && n.columns.length > 0 ? " has-chevron" : ""}`} title={n.name}>
+      <Handle type="target" position={Position.Left} className="rf-handle" isConnectable={false} />
+      {expanded && cols ? <div className="asset-head">{head}</div> : head}
+      {expanded && cols && <CardColumns node={n} d={cols} />}
+      {cols && n.columns && n.columns.length > 0 && (
+        <button
+          type="button"
+          className={`col-chevron nodrag nopan${expanded ? " open" : ""}`}
+          aria-label={`${expanded ? "Hide" : "Show"} columns of ${n.name}`}
+          aria-expanded={expanded}
+          title={`${expanded ? "Hide" : "Show"} ${n.columns.length} columns`}
+          onClick={(e) => {
+            e.stopPropagation();
+            cols.onToggle(n.id);
+          }}
+        >
+          <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+      )}
       {hiddenCount > 0 && (
         <button
           type="button"
