@@ -73,6 +73,10 @@ type Node struct {
 	Changes    *AssetChanges `json:"changes,omitempty"`
 	Before     *AssetInfo    `json:"before,omitempty"`
 	After      *AssetInfo    `json:"after,omitempty"`
+	// Fingerprint identifies what a reviewer reviews for this node; see
+	// internal/review/fingerprint.go. Empty for external and unaffected nodes
+	// (and in reviews cached before it existed).
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 type AssetInfo struct {
@@ -145,6 +149,12 @@ type FileDiff struct {
 	// Sections splits the patch of an asset file with an embedded @bruin
 	// definition block into code and definition parts. Omitted otherwise.
 	Sections []DiffSection `json:"sections,omitempty"`
+	// Fingerprint is a short hash of the content of the change, stable across
+	// PR head commits that do not touch it (additive; see internal/review/fingerprint.go).
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// BlobIDs is the `index a..b` line of a binary file (which has no patch);
+	// input to its fingerprint, never serialised.
+	BlobIDs string `json:"-"`
 }
 
 // DiffSection is the part of a FileDiff that touches either the embedded

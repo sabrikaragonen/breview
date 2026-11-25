@@ -19,6 +19,8 @@ interface Props {
   review: Review;
   reviewed: number;
   total: number;
+  /** viewed earlier but changed since (not counted in `reviewed`) */
+  updated?: number;
   /** changed files that live outside every pipeline: the lane under the graph */
   otherFiles: number;
   onGoToLane: () => void;
@@ -33,7 +35,7 @@ interface Props {
 
 const THEME_ICON: Record<ThemePref, string> = { system: "◐", light: "☀", dark: "☾" };
 
-export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesCount, conversation, onOpenFiles, theme, onTheme, nav }: Props) {
+export function TopBar({ review, reviewed, total, updated = 0, otherFiles, onGoToLane, filesCount, conversation, onOpenFiles, theme, onTheme, nav }: Props) {
   const { pr, summary } = review;
   const a = summary.assets;
   const pct = total ? Math.round((reviewed / total) * 100) : 0;
@@ -70,9 +72,10 @@ export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesC
             </button>
           )}
         </div>
-        <div className="progress" title={`${pct}% of changed assets and files marked viewed`}>
+        <div className="progress" title={`${pct}% of changed assets and files marked viewed${updated > 0 ? `; ${updated} viewed earlier but changed since` : ""}`}>
           <span className="small">
             {reviewed} / {total} reviewed
+            {updated > 0 && <span className="progress-updated"> · {updated} updated</span>}
           </span>
           <span className="bar" aria-hidden="true">
             <span style={{ width: `${pct}%` }} />

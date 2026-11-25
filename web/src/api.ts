@@ -2,6 +2,7 @@ import { ReviewCache, refKey } from "./lib/reviewCache";
 import { addComment, addReply, addThread, setResolved } from "./lib/conversationEdit";
 import { mockMarkdown } from "./lib/mockMarkdown";
 import type { AppConfig, Comment, Conversation, PRRef, PRStateFilter, PRSummary, ReposResult, RepoSummary, Review, ReviewStatus, SearchParams, SearchResult, Thread } from "./types";
+import { withMockFingerprints } from "./lib/mockSince";
 import { createManyRepos, fixtureRepos, inScope, mockRepoPRs } from "./fixtures/repos";
 
 export interface LoadResult {
@@ -15,7 +16,7 @@ export interface ConfigResult {
   mock: boolean;
 }
 
-const params = () => new URLSearchParams(window.location.search);
+export const params = () => new URLSearchParams(window.location.search);
 
 /** Set when /api/config failed in dev and we fell back to fixtures. */
 let fallbackReason: string | null = null;
@@ -50,7 +51,7 @@ export class ApiError extends Error {
 }
 
 /** Backend errors are `{"error": "message"}`; fall back to status text for anything else. */
-async function httpError(res: Response, what: string): Promise<ApiError> {
+export async function httpError(res: Response, what: string): Promise<ApiError> {
   const text = await res.text().catch(() => "");
   try {
     const body: unknown = JSON.parse(text);
@@ -62,16 +63,16 @@ async function httpError(res: Response, what: string): Promise<ApiError> {
   return new ApiError(`${what} failed: ${res.status} ${res.statusText}${tail}`, res.status);
 }
 
-function url(path: string, query: Record<string, string | number | undefined>): string {
+export function url(path: string, query: Record<string, string | number | undefined>): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== "") q.set(k, String(v));
   const s = q.toString();
   return s ? `${path}?${s}` : path;
 }
 
-const refQuery = (ref: PRRef | null) => ({ repo: ref?.repo, number: ref?.number });
+export const refQuery = (ref: PRRef | null) => ({ repo: ref?.repo, number: ref?.number });
 
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
     const t = setTimeout(resolve, ms);
@@ -250,7 +251,7 @@ export async function loadReview(ref: PRRef | null, opts: { signal: AbortSignal;
   if (kind) {
     mockStartedAt = Date.now();
     await sleep(mockDelay(), opts.signal);
-    const review = await loadFixture(kind);
+    const review = withMockFingerprints(await loadFixture(kind));
     // ?mockbump makes every load report a new head commit, to exercise "Updated to latest commit"
     if (params().has("mockbump")) review.pr = { ...review.pr, headSha: `${review.pr.headSha.slice(0, -4)}${String(++mockLoads).padStart(4, "0")}` };
     if (ref) {

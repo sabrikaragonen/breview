@@ -119,6 +119,8 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /api/conversation", s.conversation)
 	mux.HandleFunc("GET /api/status", s.status)
 	mux.HandleFunc("GET /api/file", s.file)
+	mux.HandleFunc("GET /api/interdiff", s.interdiff)
+	mux.HandleFunc("GET /api/commits", s.commits)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 	if o.Static != nil {
 		if _, err := fs.Stat(o.Static, "index.html"); err != nil {
