@@ -1,0 +1,391 @@
+{
+ "name": "edge",
+ "definition_file": {
+  "path": "pipeline.yml"
+ },
+ "assets": [
+  {
+   "name": "mart.deep",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/mart.deep.sql"
+   },
+   "executable_file": {
+    "path": "assets/mart.deep.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "mart.renamed",
+     "columns": [
+      {
+       "name": "id",
+       "usage": ""
+      },
+      {
+       "name": "total",
+       "usage": ""
+      }
+     ],
+     "mode": "full"
+    }
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "integer",
+     "description": "primary id",
+     "upstreams": [
+      {
+       "column": "id",
+       "table": "mart.renamed"
+      }
+     ]
+    },
+    {
+     "name": "t2",
+     "type": "double",
+     "description": "order amount",
+     "upstreams": [
+      {
+       "column": "total",
+       "table": "mart.renamed"
+      }
+     ]
+    },
+    {
+     "name": "total",
+     "type": "double",
+     "description": "order amount",
+     "upstreams": [
+      {
+       "column": "total",
+       "table": "mart.renamed"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "mart.jinja",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/mart.jinja.sql"
+   },
+   "executable_file": {
+    "path": "assets/mart.jinja.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "raw.src",
+     "columns": [
+      {
+       "name": "id",
+       "usage": ""
+      },
+      {
+       "name": "amount",
+       "usage": ""
+      }
+     ],
+     "mode": "full"
+    }
+   ],
+   "columns": [
+    {
+     "name": "id",
+     "type": "integer",
+     "description": "primary id",
+     "upstreams": [
+      {
+       "column": "id",
+       "table": "raw.src"
+      }
+     ]
+    },
+    {
+     "name": "val",
+     "type": "double",
+     "description": "order amount",
+     "upstreams": [
+      {
+       "column": "amount",
+       "table": "raw.src"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "mart.renamed",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/mart.renamed.sql"
+   },
+   "executable_file": {
+    "path": "assets/mart.renamed.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "raw.src",
+     "columns": [
+      {
+       "name": "id",
+       "usage": ""
+      },
+      {
+       "name": "status",
+       "usage": ""
+      },
+      {
+       "name": "amount",
+       "usage": ""
+      }
+     ],
+     "mode": "full"
+    }
+   ],
+   "columns": [
+    {
+     "name": "total",
+     "type": "double",
+     "description": "order amount",
+     "upstreams": [
+      {
+       "column": "amount",
+       "table": "raw.src"
+      }
+     ]
+    },
+    {
+     "name": "const",
+     "type": "INT"
+    },
+    {
+     "name": "id",
+     "type": "integer",
+     "description": "primary id",
+     "upstreams": [
+      {
+       "column": "id",
+       "table": "raw.src"
+      }
+     ]
+    },
+    {
+     "name": "status",
+     "type": "varchar",
+     "upstreams": [
+      {
+       "column": "status",
+       "table": "raw.src"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "raw.src",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/raw.src.sql"
+   },
+   "executable_file": {
+    "path": "assets/raw.src.sql"
+   },
+   "upstreams": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "integer",
+     "description": "primary id",
+     "primary_key": true
+    },
+    {
+     "name": "amount",
+     "type": "double",
+     "description": "order amount"
+    },
+    {
+     "name": "status",
+     "type": "varchar"
+    },
+    {
+     "name": "extra",
+     "type": "VARCHAR"
+    }
+   ]
+  },
+  {
+   "name": "mart.star",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/mart.star.sql"
+   },
+   "executable_file": {
+    "path": "assets/mart.star.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "raw.src",
+     "columns": [
+      {
+       "name": "amount",
+       "usage": ""
+      },
+      {
+       "name": "extra",
+       "usage": ""
+      },
+      {
+       "name": "id",
+       "usage": ""
+      },
+      {
+       "name": "status",
+       "usage": ""
+      }
+     ],
+     "mode": "full"
+    }
+   ],
+   "columns": [
+    {
+     "name": "amount",
+     "type": "double",
+     "description": "order amount",
+     "upstreams": [
+      {
+       "column": "amount",
+       "table": "raw.src"
+      }
+     ]
+    },
+    {
+     "name": "extra",
+     "type": "VARCHAR",
+     "upstreams": [
+      {
+       "column": "extra",
+       "table": "raw.src"
+      }
+     ]
+    },
+    {
+     "name": "id",
+     "type": "integer",
+     "description": "primary id",
+     "upstreams": [
+      {
+       "column": "id",
+       "table": "raw.src"
+      }
+     ]
+    },
+    {
+     "name": "status",
+     "type": "varchar",
+     "upstreams": [
+      {
+       "column": "status",
+       "table": "raw.src"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "mart.star_except",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/mart.star_except.sql"
+   },
+   "executable_file": {
+    "path": "assets/mart.star_except.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "raw.src",
+     "columns": [
+      {
+       "name": "amount",
+       "usage": ""
+      },
+      {
+       "name": "extra",
+       "usage": ""
+      },
+      {
+       "name": "id",
+       "usage": ""
+      },
+      {
+       "name": "status",
+       "usage": ""
+      }
+     ],
+     "mode": "full"
+    }
+   ],
+   "columns": [
+    {
+     "name": "amount",
+     "type": "double",
+     "description": "order amount",
+     "upstreams": [
+      {
+       "column": "amount",
+       "table": "raw.src"
+      }
+     ]
+    },
+    {
+     "name": "double_amount",
+     "type": "double",
+     "description": "order amount",
+     "upstreams": [
+      {
+       "column": "amount",
+       "table": "raw.src"
+      }
+     ]
+    },
+    {
+     "name": "extra",
+     "type": "VARCHAR",
+     "upstreams": [
+      {
+       "column": "extra",
+       "table": "raw.src"
+      }
+     ]
+    },
+    {
+     "name": "id",
+     "type": "integer",
+     "description": "primary id",
+     "upstreams": [
+      {
+       "column": "id",
+       "table": "raw.src"
+      }
+     ]
+    },
+    {
+     "name": "status",
+     "type": "varchar",
+     "upstreams": [
+      {
+       "column": "status",
+       "table": "raw.src"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

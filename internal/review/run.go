@@ -19,6 +19,9 @@ import (
 const (
 	parseWorkers = 8
 	showWorkers  = 8
+
+	// columnLineageTimeout bounds the best-effort --column-lineage parse.
+	columnLineageTimeout = 90 * time.Second
 )
 
 // Run computes the review of pr (BaseSha and HeadSha must be set) and fills in
@@ -61,7 +64,8 @@ func Run(ctx context.Context, repo gitx.Repo, pr model.PR, logf func(string, ...
 	logf("%d changed files; %d/%d pipelines (base/head) in the repo, %d touched (%s)",
 		len(files), len(baseDefs), len(headDefs), len(selDirs), lap())
 
-	var base, head []bruin.Result
+	var base, head, colBase, colHead []bruin.Result
+	var colErr string
 	if len(baseSel)+len(headSel) > 0 {
 		tmp, err := os.MkdirTemp("", "breview-*")
 		if err != nil {
@@ -94,6 +98,7 @@ func Run(ctx context.Context, repo gitx.Repo, pr model.PR, logf func(string, ...
 			}
 		}
 		base, head = res[0].results, res[1].results
+		colBase, colHead, colErr = res[0].colResults, res[1].colResults, firstNonEmpty(res[0].colErr, res[1].colErr)
 		logf("checked out (sparse) in %.2fs, parsed %d+%d pipelines in %.2fs (%s)",
 			max(res[0].checkout, res[1].checkout).Seconds(), len(base), len(head),
 			max(res[0].parse, res[1].parse).Seconds(), lap())
@@ -101,11 +106,13 @@ func Run(ctx context.Context, repo gitx.Repo, pr model.PR, logf func(string, ...
 
 	addSections(ctx, repo, pr, files, selDirs)
 	logf("split asset diffs into sections (%s)", lap())
-	return Compute(Input{PR: pr, Base: base, Head: head, Files: files}), nil
+	return Compute(Input{PR: pr, Base: base, Head: head, Files: files, ColBase: colBase, ColHead: colHead, ColumnErr: colErr}), nil
 }
 
 type sideResult struct {
 	results         []bruin.Result
+	colResults      []bruin.Result // parsed with --column-lineage; empty on failure
+	colErr          string
 	checkout, parse time.Duration
 	err             error
 }
@@ -122,12 +129,37 @@ func runSide(ctx context.Context, repo gitx.Repo, dir, sha string, defs []string
 	}
 	r.checkout = time.Since(t)
 	t = time.Now()
+	// Column lineage runs in parallel with the plain parse. It is best effort:
+	// a failure only costs the column-level data, never the review.
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		cctx, cancel := context.WithTimeout(ctx, columnLineageTimeout)
+		defer cancel()
+		res, err := bruin.ParseColumnDefs(cctx, dir, defs, parseWorkers)
+		if err != nil {
+			r.colErr = "column lineage unavailable: " + err.Error()
+			return
+		}
+		r.colResults = res
+	}()
 	r.results, r.err = bruin.ParseDefs(ctx, dir, defs, parseWorkers)
 	if r.err != nil {
 		r.err = fmt.Errorf("parse: %w", r.err)
 	}
 	r.parse = time.Since(t)
+	wg.Wait()
 	return r
+}
+
+func firstNonEmpty(xs ...string) string {
+	for _, x := range xs {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
 }
 
 // sparseDirs returns the directories to check out for the definition files, or

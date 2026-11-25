@@ -44,6 +44,9 @@ type Review struct {
 	Nodes      []Node     `json:"nodes"`
 	Edges      []Edge     `json:"edges"`
 	OtherFiles []FileDiff `json:"otherFiles"`
+	// Column-level review (additive, see columns.go).
+	ColumnImpacts []ColumnImpact     `json:"columnImpacts,omitempty"`
+	ColumnLineage *ColumnLineageInfo `json:"columnLineage,omitempty"`
 }
 
 type ParseErrors struct {
@@ -73,6 +76,13 @@ type Node struct {
 	Changes    *AssetChanges `json:"changes,omitempty"`
 	Before     *AssetInfo    `json:"before,omitempty"`
 	After      *AssetInfo    `json:"after,omitempty"`
+	// Column-level review (additive, see columns.go).
+	Columns                 []ColumnView `json:"columns,omitempty"`
+	ColumnLineage           string       `json:"columnLineage,omitempty"` // known | unknown
+	Breaking                *Breaking    `json:"breaking,omitempty"`
+	ImpactLevel             string       `json:"impactLevel,omitempty"`
+	DocIssues               []DocIssue   `json:"docIssues,omitempty"`
+	PreExistingUndocumented int          `json:"preExistingUndocumented,omitempty"`
 }
 
 type AssetInfo struct {
