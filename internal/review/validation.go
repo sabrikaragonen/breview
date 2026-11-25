@@ -134,8 +134,10 @@ func attachValidation(rev *model.Review, base, head []bruin.Result, baseVal, hea
 		}
 		for _, i := range ownIssues(h.Issues, pipelineName(p.head)) {
 			rule, msg := bruin.InferRule(i.Description), issueMessage(i)
-			is := model.Issue{Severity: model.SeverityWarning, Rule: rule, Message: msg,
-				IsNew: compare && !known[issueKey(rule, i.Asset, msg)]}
+			is := model.Issue{
+				Severity: model.SeverityWarning, Rule: rule, Message: msg,
+				IsNew: compare && !known[issueKey(rule, i.Asset, msg)],
+			}
 			if i.Severity == bruin.SeverityCritical {
 				is.Severity = model.SeverityError
 			}

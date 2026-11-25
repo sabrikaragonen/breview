@@ -82,12 +82,18 @@ func TestUnifiedPatch(t *testing.T) {
 		{"one line", "select 1", "select 2", true, true, hdr + "@@ -1 +1 @@\n-select 1\n+select 2\n", 1, 1},
 		{"trailing newline ignored", "a\nb\n", "a\nb", true, true, "", 0, 0},
 		{"CRLF ignored", "a\r\nb", "a\nb", true, true, "", 0, 0},
-		{"added file", "", "x\ny", false, true,
-			"diff --git a/p/a.sql b/p/a.sql\nnew file mode 100644\n--- /dev/null\n+++ b/p/a.sql\n@@ -0,0 +1,2 @@\n+x\n+y\n", 2, 0},
-		{"removed file", "x\ny\n", "", true, false,
-			"diff --git a/p/a.sql b/p/a.sql\ndeleted file mode 100644\n--- a/p/a.sql\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-x\n-y\n", 0, 2},
-		{"context and insert", "1\n2\n3\n4\n5\n6\n7\n8", "1\n2\n3\n4\nnew\n5\n6\n7\n8", true, true,
-			hdr + "@@ -2,6 +2,7 @@\n 2\n 3\n 4\n+new\n 5\n 6\n 7\n", 1, 0},
+		{
+			"added file", "", "x\ny", false, true,
+			"diff --git a/p/a.sql b/p/a.sql\nnew file mode 100644\n--- /dev/null\n+++ b/p/a.sql\n@@ -0,0 +1,2 @@\n+x\n+y\n", 2, 0,
+		},
+		{
+			"removed file", "x\ny\n", "", true, false,
+			"diff --git a/p/a.sql b/p/a.sql\ndeleted file mode 100644\n--- a/p/a.sql\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-x\n-y\n", 0, 2,
+		},
+		{
+			"context and insert", "1\n2\n3\n4\n5\n6\n7\n8", "1\n2\n3\n4\nnew\n5\n6\n7\n8", true, true,
+			hdr + "@@ -2,6 +2,7 @@\n 2\n 3\n 4\n+new\n 5\n 6\n 7\n", 1, 0,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

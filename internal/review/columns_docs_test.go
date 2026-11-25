@@ -18,8 +18,9 @@ func docFixture(status model.Status, baseCols, headCols []*colRec) (*builder, *c
 	b.nodes["p::up"], b.nodes["p::mart"] = up, mart
 	b.names["up"], b.names["mart"] = []string{"p::up"}, []string{"p::mart"}
 	g := &colGraph{nodes: map[string]*colNode{}}
-	g.nodes["p::up"] = &colNode{id: "p::up", pipelineID: "p", head: side(true,
-		rec("amount", "double", "Order amount in EUR"), rec("note", "text", ""), rec("created_at", "timestamp", "when")),
+	g.nodes["p::up"] = &colNode{
+		id: "p::up", pipelineID: "p", head: side(true,
+			rec("amount", "double", "Order amount in EUR"), rec("note", "text", ""), rec("created_at", "timestamp", "when")),
 	}
 	cn := &colNode{id: "p::mart", pipelineID: "p", head: side(true, headCols...)}
 	if baseCols != nil {

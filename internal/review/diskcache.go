@@ -14,7 +14,7 @@ import (
 // SchemaVersion identifies the layout and semantics of a persisted review.
 // Bump it whenever model.Review or the way it is computed changes; entries
 // written with another version are ignored.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // DiskCache persists computed reviews under
 // <Dir>/<owner>/<repo>/<number>-<headSha>-<mergeBaseSha>.json.

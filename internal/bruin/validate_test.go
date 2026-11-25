@@ -180,7 +180,7 @@ func TestValidateDirsFakeRunner(t *testing.T) {
 
 func TestValidateDirsBoundsConcurrency(t *testing.T) {
 	var cur, peak int32
-	var mu = make(chan struct{}, 1)
+	mu := make(chan struct{}, 1)
 	run := func(ctx context.Context, _ string, _ []string, _ string) ([]byte, error) {
 		mu <- struct{}{}
 		cur++
