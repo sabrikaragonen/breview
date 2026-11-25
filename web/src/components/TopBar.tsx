@@ -7,6 +7,7 @@ import { ChecksPill } from "./ChecksPill";
 import { ValidationChip } from "./ValidationChip";
 import type { ChecksHandle } from "../hooks/useChecks";
 import type { PlacedIssue } from "../lib/validation";
+import { UpdateChip } from "./UpdateChip";
 
 /** PR navigation; absent in local mode (single review, no picker). */
 export interface TopBarNav {
@@ -111,6 +112,7 @@ export function TopBar({ review, reviewed, total, updated = 0, otherFiles, onGoT
             ↻
           </button>
         )}
+        <UpdateChip />
         <button type="button" className="btn icon" onClick={onTheme} title={`Theme: ${theme} (click to change)`} aria-label={`Theme: ${theme}. Click to change`}>
           {THEME_ICON[theme]}
         </button>

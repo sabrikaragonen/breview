@@ -12,6 +12,7 @@ import { viewLabel } from "../lib/views";
 import { SidebarIcon } from "./icons";
 import { PRPane, type PaneSelection } from "./PRPane";
 import { RepoSidebar } from "./RepoSidebar";
+import { UpdateChip } from "./UpdateChip";
 
 interface Props {
   route: Route;
@@ -112,6 +113,7 @@ export function PRBrowser({ route, defaultRepo, banner, navigate, theme, onTheme
         <img className="logo" src="./bear.svg" alt="breview" title="breview" width={26} height={26} />
         <h1>Pull requests</h1>
         {version && <span className="muted small" title="breview version">{version}</span>}
+        <UpdateChip />
         <button type="button" className="btn icon" onClick={onTheme} title={`Theme: ${theme} (click to change)`} aria-label={`Theme: ${theme}. Click to change`}>
           {THEME_ICON[theme]}
         </button>

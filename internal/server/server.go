@@ -91,6 +91,10 @@ type Options struct {
 	Port           int            // the port the server listens on; non-zero enables the Host port check
 	Local          *session.Entry // local mode: the single review
 	Static         fs.FS          // may be nil (API only)
+	// Update serves the update notice in /api/config and POST /api/update; nil disables both.
+	Update Updater
+	// Restart is called with the new executable once an update is installed (the server then re-execs it).
+	Restart func(exe string)
 }
 
 var allowedOrigins = map[string]bool{
@@ -120,6 +124,8 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /api/conversation", s.conversation)
 	mux.HandleFunc("GET /api/status", s.status)
 	mux.HandleFunc("GET /api/checks", checksHandler(s, o.Checks))
+	mux.HandleFunc("POST /api/update", s.postUpdate)
+	mux.HandleFunc("GET /api/update/status", s.updateStatus)
 	mux.HandleFunc("GET /api/file", s.file)
 	mux.HandleFunc("GET /api/interdiff", s.interdiff)
 	mux.HandleFunc("GET /api/commits", s.commits)
