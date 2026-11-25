@@ -8,6 +8,11 @@ import { visualKind } from "./AssetNode";
 import { ThreadList } from "./ThreadCard";
 import { RenderedDiff, RenderedOnlyNote, ViewToggle, useDiffView } from "./RenderedDiff";
 import { hasRenderedView } from "../lib/rendered";
+import { ValidationSection } from "./ValidationSection";
+import type { ValidationIssue } from "../types/validation";
+import { InterdiffView, SinceToggle } from "./InterdiffView";
+import { UpdatedNote } from "./UpdatedMarker";
+import type { ViewedEntry } from "../types/since";
 
 interface Props {
   node: AssetNode;
@@ -18,7 +23,13 @@ interface Props {
   changedAncestors: string[];
   /** inline review threads on this asset's files, unresolved first */
   threads: Thread[];
+  /** `bruin validate` issues of this asset, new first */
+  issues?: ValidationIssue[];
   viewed: boolean;
+  /** the stored viewed entry when the item changed after it was viewed; null otherwise */
+  updated?: ViewedEntry | null;
+  /** current head commit of the review */
+  headSha?: string;
   onToggleViewed: () => void;
   onSelect: (id: string) => void;
   onClose: () => void;
@@ -51,6 +62,7 @@ export function DetailPanel(p: Props) {
   const [split, setSplit] = useSplitSections();
   const [copied, setCopied] = useState(false);
   const [diffView, setDiffView] = useDiffView();
+  const [since, setSince] = useState(true);
   const kind = visualKind(n);
 
   const copy = () => {
@@ -96,6 +108,7 @@ export function DetailPanel(p: Props) {
             <input type="checkbox" checked={p.viewed} onChange={p.onToggleViewed} /> Mark as viewed
           </label>
         )}
+        {p.updated && <UpdatedNote entry={p.updated} />}
       </div>
 
       <div className="detail-body">
@@ -110,6 +123,8 @@ export function DetailPanel(p: Props) {
         {n.renderedOnly && <RenderedOnlyNote node={n} fileIds={p.fileIds} onSelect={p.onSelect} />}
 
         <ChangeSummary node={n} onSelect={p.onSelect} knownIds={new Set(p.byId.keys())} />
+
+        <ValidationSection issues={p.issues ?? []} />
 
         {p.threads.length > 0 && (
           <div>
@@ -127,12 +142,19 @@ export function DetailPanel(p: Props) {
               <h4>File changes</h4>
               <span className="sec-tools">
                 {hasRendered && <ViewToggle view={diffView} onChange={setDiffView} />}
+                {!showRendered && p.updated && p.headSha && <SinceToggle since={since} onChange={setSince} />}
                 {!showRendered && n.files.some(hasSections) && <SplitToggle split={split} onChange={setSplit} />}
                 <FormatToggle format={format} onChange={setFormat} />
               </span>
             </div>
             {n.rendered?.status === "skipped" && <p className="muted small rendered-same">No rendered view: {n.rendered.note ?? "not a SQL asset"}.</p>}
-            {showRendered ? <RenderedDiff node={n} format={format} /> : <DiffView files={n.files} format={format} split={split} />}
+            {showRendered ? (
+              <RenderedDiff node={n} format={format} />
+            ) : p.updated && p.headSha && since ? (
+              <InterdiffView files={n.files} from={p.updated.headSha} to={p.headSha} format={format} split={split} />
+            ) : (
+              <DiffView files={n.files} format={format} split={split} />
+            )}
           </div>
         ) : n.renderedOnly && n.rendered ? (
           <div>

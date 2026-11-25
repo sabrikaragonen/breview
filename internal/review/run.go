@@ -63,6 +63,7 @@ func Run(ctx context.Context, repo gitx.Repo, pr model.PR, logf func(string, ...
 
 	var base, head []bruin.Result
 	var roots [2]string // checkouts of the base and head sides, while they exist
+	var baseVal, headVal []bruin.ValidateResult
 	if len(baseSel)+len(headSel) > 0 {
 		tmp, err := os.MkdirTemp("", "breview-*")
 		if err != nil {
@@ -80,14 +81,15 @@ func Run(ctx context.Context, repo gitx.Repo, pr model.PR, logf func(string, ...
 		}()
 		roots = [2]string{dirs["base"], dirs["head"]}
 		var res [2]sideResult
+		vo := bruin.ValidateOpts{Timeout: validateTimeout, Sem: make(chan struct{}, validateWorkers)}
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			res[0] = runSide(ctx, repo, dirs["base"], pr.MergeBaseSha, baseSel)
+			res[0] = runSide(ctx, repo, dirs["base"], pr.MergeBaseSha, baseSel, vo)
 		}()
 		go func() {
 			defer wg.Done()
-			res[1] = runSide(ctx, repo, dirs["head"], pr.HeadSha, headSel)
+			res[1] = runSide(ctx, repo, dirs["head"], pr.HeadSha, headSel, vo)
 		}()
 		wg.Wait()
 		for i, what := range []string{"base", "head"} {
@@ -96,9 +98,11 @@ func Run(ctx context.Context, repo gitx.Repo, pr model.PR, logf func(string, ...
 			}
 		}
 		base, head = res[0].results, res[1].results
-		logf("checked out (sparse) in %.2fs, parsed %d+%d pipelines in %.2fs (%s)",
+		baseVal, headVal = res[0].validated, res[1].validated
+		logf("checked out (sparse) in %.2fs, parsed %d+%d pipelines in %.2fs, validated %d+%d in %.2fs (%s)",
 			max(res[0].checkout, res[1].checkout).Seconds(), len(base), len(head),
-			max(res[0].parse, res[1].parse).Seconds(), lap())
+			max(res[0].parse, res[1].parse).Seconds(), len(baseVal), len(headVal),
+			max(res[0].validate, res[1].validate).Seconds(), lap())
 	}
 
 	addSections(ctx, repo, pr, files, selDirs)
@@ -108,16 +112,18 @@ func Run(ctx context.Context, repo gitx.Repo, pr model.PR, logf func(string, ...
 		RenderReview(ctx, &rev, base, head, files, roots, DefaultRenderOptions)
 		logf("rendered SQL diffs (%s)", lap())
 	}
+	attachValidation(&rev, base, head, baseVal, headVal)
 	return rev, nil
 }
 
 type sideResult struct {
-	results         []bruin.Result
-	checkout, parse time.Duration
-	err             error
+	results                   []bruin.Result
+	validated                 []bruin.ValidateResult
+	checkout, parse, validate time.Duration
+	err                       error
 }
 
-func runSide(ctx context.Context, repo gitx.Repo, dir, sha string, defs []string) sideResult {
+func runSide(ctx context.Context, repo gitx.Repo, dir, sha string, defs []string, vo bruin.ValidateOpts) sideResult {
 	var r sideResult
 	if len(defs) == 0 {
 		return r
@@ -128,12 +134,24 @@ func runSide(ctx context.Context, repo gitx.Repo, dir, sha string, defs []string
 		return r
 	}
 	r.checkout = time.Since(t)
+	// `bruin validate` runs alongside parsing; it never fails the review.
+	var vwg sync.WaitGroup
+	if validationEnabled() {
+		vwg.Add(1)
+		go func() {
+			defer vwg.Done()
+			vt := time.Now()
+			r.validated = bruin.ValidateDirs(ctx, dir, validateDirs(defs), vo)
+			r.validate = time.Since(vt)
+		}()
+	}
 	t = time.Now()
 	r.results, r.err = bruin.ParseDefs(ctx, dir, defs, parseWorkers)
 	if r.err != nil {
 		r.err = fmt.Errorf("parse: %w", r.err)
 	}
 	r.parse = time.Since(t)
+	vwg.Wait()
 	return r
 }
 

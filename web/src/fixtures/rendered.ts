@@ -154,7 +154,7 @@ export function withMockRendered(review: Review): Review {
     if (!r) return n;
     const only = r.status === "changed" && !r.sourceChanged && n.status === "unchanged";
     if (only && n.impacted) impactedDrop++;
-    return only ? { ...n, impacted: false, rendered: r, renderedOnly: true } : { ...n, rendered: r };
+    return only ? { ...n, impacted: false, rendered: r, renderedOnly: true, fingerprint: `fp-${n.id}` } : { ...n, rendered: r };
   });
   const renderedOnly = nodes.filter((n) => n.renderedOnly).length;
   return {

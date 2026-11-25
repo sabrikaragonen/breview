@@ -1,4 +1,5 @@
 import type { Rendered } from "./types/rendered";
+import type { NodeIssues, Validation, ValidationSummary } from "./types/validation";
 
 export type Status = "added" | "removed" | "modified" | "unchanged";
 
@@ -20,6 +21,7 @@ export interface PRInfo {
 export interface Summary {
   assets: { added: number; removed: number; modified: number; impacted: number; renderedOnly?: number };
   filesChanged: number;
+  validation?: ValidationSummary;
 }
 
 export interface FileDiff {
@@ -32,6 +34,8 @@ export interface FileDiff {
   deletions: number;
   /** Only for asset files with an embedded @bruin block: order is code first, then definition; a section is present only if it has changes. */
   sections?: DiffSection[];
+  /** short hash of the change that stays the same while this item's diff does (absent in reviews cached by older versions) */
+  fingerprint?: string;
 }
 
 export interface DiffSection {
@@ -102,6 +106,10 @@ export interface AssetNode {
   rendered?: Rendered;
   /** the asset file did not change (status stays "unchanged") but its rendered query did */
   renderedOnly?: boolean;
+  /** `bruin validate` counts for this asset */
+  issues?: NodeIssues;
+  /** changed and impacted assets only; see FileDiff.fingerprint */
+  fingerprint?: string;
 }
 
 export interface Edge {
@@ -118,6 +126,7 @@ export interface Review {
   nodes: AssetNode[];
   edges: Edge[];
   otherFiles: FileDiff[];
+  validation?: Validation;
 }
 
 export type ScopeMode = "neighbours" | "changed" | "full";

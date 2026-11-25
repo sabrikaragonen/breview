@@ -345,6 +345,8 @@ func ApplyRendered(rev *model.Review, results map[string]*model.Rendered) {
 		n.RenderedOnly = IsRenderedOnly(n.Status, r)
 	}
 	remarkImpacted(rev.Nodes, rev.Edges)
+	// rendered-only nodes need a fingerprint and the rendered diff is part of every node's
+	assignNodeFingerprints(rev)
 	rev.Summary.Assets.RenderedOnly, rev.Summary.Assets.Impacted = 0, 0
 	for _, n := range rev.Nodes {
 		if n.External || n.Status != model.Unchanged {

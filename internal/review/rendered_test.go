@@ -189,3 +189,29 @@ func TestPlanRenderLimitsStatementForManyUnchangedAssets(t *testing.T) {
 		t.Errorf("big pipeline: %d query jobs, %d statement jobs", count(big, render.Query), count(big, render.Statement))
 	}
 }
+
+func TestRenderedFingerprints(t *testing.T) {
+	pid := "p"
+	build := func(patch string) model.Review {
+		rev := model.Review{
+			Nodes: []model.Node{
+				{ID: "a", Name: "a", PipelineID: &pid, Status: model.Unchanged, Files: []model.FileDiff{}},
+				{ID: "b", Name: "b", PipelineID: &pid, Status: model.Unchanged, Files: []model.FileDiff{}},
+			},
+			Edges: []model.Edge{{Source: "a", Target: "b"}},
+		}
+		ApplyRendered(&rev, map[string]*model.Rendered{"a": {Status: model.RenderedChanged, Patch: patch}})
+		return rev
+	}
+	p1 := "diff --git a/a.sql b/a.sql\n--- a/a.sql\n+++ b/a.sql\n@@ -1 +1 @@\n-select 1\n+select 2\n"
+	r1, r1b, r2 := build(p1), build(p1), build(p1+"@@ -9 +9 @@\n-x\n+y\n")
+	if r1.Nodes[0].Fingerprint == "" || r1.Nodes[1].Fingerprint == "" {
+		t.Fatalf("rendered-only and impacted nodes need fingerprints: %q %q", r1.Nodes[0].Fingerprint, r1.Nodes[1].Fingerprint)
+	}
+	if r1.Nodes[0].Fingerprint != r1b.Nodes[0].Fingerprint {
+		t.Error("fingerprint must be deterministic")
+	}
+	if r1.Nodes[0].Fingerprint == r2.Nodes[0].Fingerprint {
+		t.Error("a different rendered patch must change the fingerprint of the rendered-only node")
+	}
+}
