@@ -1,6 +1,14 @@
 import { useMemo, useRef, useState } from "react";
 import type { AssetNode, ScopeMode } from "../types";
 import type { PipelineStat } from "../lib/graph";
+import { baseName, searchFiles, type ChangedFile } from "../lib/files";
+
+interface Hit {
+  id: string;
+  label: string;
+  tag: string;
+  file: boolean;
+}
 
 const MODES: { id: ScopeMode; label: string }[] = [
   { id: "neighbours", label: "Changed + neighbours" },
@@ -15,6 +23,11 @@ interface Props {
   pipelineId: string | null;
   onPipeline: (id: string | null) => void;
   nodes: AssetNode[];
+  /** every changed file that is not an asset, for search */
+  files: ChangedFile[];
+  showFiles: boolean;
+  onShowFiles: (v: boolean) => void;
+  hasFiles: boolean;
   visibleCount: number;
   onPick: (id: string) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
@@ -25,14 +38,18 @@ export function GraphToolbar(p: Props) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const listId = "search-results";
-  const results = useMemo(() => {
+  const results = useMemo<Hit[]>(() => {
     const s = q.trim().toLowerCase();
     if (!s) return [];
-    return p.nodes
+    const assets: Hit[] = p.nodes
       .filter((n) => n.name.toLowerCase().includes(s))
       .sort((a, b) => Number(b.name.toLowerCase().startsWith(s)) - Number(a.name.toLowerCase().startsWith(s)) || a.name.localeCompare(b.name))
-      .slice(0, 8);
-  }, [q, p.nodes]);
+      .slice(0, 8)
+      .map((n) => ({ id: n.id, label: n.name, tag: n.external ? "external" : n.status === "unchanged" && n.impacted ? "impacted" : n.status, file: false }));
+    const files: Hit[] = searchFiles(p.files, q, 8).map((f) => ({ id: f.id, label: f.path, tag: f.file.status === "renamed" ? "modified" : f.file.status, file: true }));
+    // keep room for both kinds
+    return [...assets.slice(0, files.length > 0 ? 5 : 8), ...files.slice(0, assets.length > 0 ? 3 : 8)];
+  }, [q, p.nodes, p.files]);
   const blurTimer = useRef<number | undefined>(undefined);
 
   const pick = (id: string) => {
@@ -83,13 +100,18 @@ export function GraphToolbar(p: Props) {
           ))}
         </div>
       )}
+      {p.hasFiles && (
+        <button type="button" className={`btn toggle${p.showFiles ? " on" : ""}`} aria-pressed={p.showFiles} onClick={() => p.onShowFiles(!p.showFiles)} title="Show the changed files that are not assets as cards on the canvas">
+          Files
+        </button>
+      )}
       <span className="muted small nodecount">{p.visibleCount} shown</span>
       <div className="search">
         <input
           ref={p.searchRef}
           type="search"
-          placeholder="Search assets  ( / )"
-          aria-label="Search assets"
+          placeholder={p.hasFiles ? "Search assets and files  ( / )" : "Search assets  ( / )"}
+          aria-label={p.hasFiles ? "Search assets and files" : "Search assets"}
           role="combobox"
           aria-expanded={open && results.length > 0}
           aria-controls={listId}
@@ -127,11 +149,9 @@ export function GraphToolbar(p: Props) {
         {open && results.length > 0 && (
           <ul id={listId} className="search-results" role="listbox">
             {results.map((n, i) => (
-              <li key={n.id} role="option" aria-selected={i === active} className={i === active ? "on" : ""} onMouseDown={() => pick(n.id)} onMouseEnter={() => setActive(i)}>
-                <span className="mono">{n.name}</span>
-                <span className={`tag tag-${n.external ? "external" : n.status === "unchanged" && n.impacted ? "impacted" : n.status}`}>
-                  {n.external ? "external" : n.status === "unchanged" && n.impacted ? "impacted" : n.status}
-                </span>
+              <li key={n.id} role="option" aria-selected={i === active} className={i === active ? "on" : ""} onMouseDown={() => pick(n.id)} onMouseEnter={() => setActive(i)} title={n.label}>
+                <span className="mono sr-name">{n.file ? <><span className="muted">{n.label.slice(0, n.label.length - baseName(n.label).length)}</span>{baseName(n.label)}</> : n.label}</span>
+                <span className={`tag tag-${n.tag}`}>{n.file ? "file · " : ""}{n.tag}</span>
               </li>
             ))}
           </ul>

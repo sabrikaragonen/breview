@@ -14,6 +14,7 @@ export function createManyPRs(repo: string, count: number): PRSummary[] {
   return Array.from({ length: count }, (_, i) => {
     const number = 2000 - i;
     return {
+      repo,
       number,
       title: `${pick(verbs)} ${pick(things)} (${repo.split("/")[1]} #${number})`,
       url: `https://github.com/${repo}/pull/${number}`,

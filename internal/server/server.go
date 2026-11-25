@@ -79,11 +79,17 @@ type Options struct {
 	AddThread     ThreadAdder
 	ReplyThread   ThreadReplier
 	ResolveThread ThreadResolver
-	Viewer        ViewerFetcher  // resolved lazily, once, for /api/config
-	Host          string         // extra allowed Host name (the --host value); loopback names are always allowed
-	Port          int            // the port the server listens on; non-zero enables the Host port check
-	Local         *session.Entry // local mode: the single review
-	Static        fs.FS          // may be nil (API only)
+	// Repos serves /api/repos (cached 5 min); SearchPRs serves /api/search/prs (cached 30 s). PR mode only.
+	Repos RepoFetcher
+	// ReposCacheFile, when set, persists the repository list so the next start
+	// can show it immediately while a fresh one loads.
+	ReposCacheFile string
+	SearchPRs      PRSearcher
+	Viewer         ViewerFetcher  // resolved lazily, once, for /api/config
+	Host           string         // extra allowed Host name (the --host value); loopback names are always allowed
+	Port           int            // the port the server listens on; non-zero enables the Host port check
+	Local          *session.Entry // local mode: the single review
+	Static         fs.FS          // may be nil (API only)
 }
 
 var allowedOrigins = map[string]bool{
@@ -99,6 +105,7 @@ const (
 // New builds the HTTP handler.
 func New(o Options) http.Handler {
 	s := &srv{o: o, convs: map[session.Key]convEntry{}, gen: map[session.Key]int{}, viewer: &viewerCache{fetch: o.Viewer}}
+	s.loadRepoCache()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.config)
 	mux.HandleFunc("POST /api/comments", s.postComment)
@@ -106,6 +113,8 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("POST /api/threads/reply", s.postReply)
 	mux.HandleFunc("POST /api/threads/resolve", s.postResolve)
 	mux.HandleFunc("GET /api/prs", s.prs)
+	mux.HandleFunc("GET /api/repos", s.reposHandler)
+	mux.HandleFunc("GET /api/search/prs", s.searchPRs)
 	mux.HandleFunc("GET /api/review", s.review)
 	mux.HandleFunc("GET /api/conversation", s.conversation)
 	mux.HandleFunc("GET /api/status", s.status)
@@ -134,6 +143,9 @@ type srv struct {
 	// before a write cannot re-cache its stale result.
 	gen    map[session.Key]int
 	viewer *viewerCache
+
+	repos    ttlCache[model.RepoList]
+	searches ttlCache[model.PRSearchResult]
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

@@ -16,9 +16,12 @@ import type { AssetNode, Edge, Pipeline } from "../types";
 import { ancestors, descendants, type Adjacency } from "../lib/graph";
 import { panTarget } from "../lib/viewport";
 import { layoutGraph, NODE_H, NODE_W } from "../lib/layout";
+import { FILE_H, FILE_W, LANE_FOCUS_ID, layoutCanvas, type FileSpecs } from "../lib/fileLayout";
+import type { Classified } from "../lib/files";
 import { AssetNodeCard, PipelineGroup, visualKind, type AssetFlowNode, type GroupFlowNode } from "./AssetNode";
+import { FileCard, FileMoreCard, LaneNode, fileKind, type FileFlowNode, type LaneFlowNode, type MoreFlowNode } from "./FileNode";
 
-const nodeTypes = { asset: AssetNodeCard, pipelineGroup: PipelineGroup };
+const nodeTypes = { asset: AssetNodeCard, pipelineGroup: PipelineGroup, file: FileCard, fileMore: FileMoreCard, lane: LaneNode };
 
 export interface FocusRequest {
   id: string;
@@ -38,6 +41,14 @@ interface Props {
   focus: FocusRequest | null;
   /** changes whenever the user switches scope/pipeline, triggering a fit-view */
   fitKey: string;
+  /** file cards: what to draw (see `fileSpecs`) and the classification it came from */
+  fileSpecs: FileSpecs;
+  classified: Classified;
+  /** expand ("more" card) or collapse ("show fewer") a sub-group or a pipeline's file row */
+  onToggleKey: (key: string, expanded: boolean) => void;
+  onToggleLane: () => void;
+  /** a card got keyboard focus: pan it into view (never on a click) */
+  onFocusNode: (id: string) => void;
   onSelect: (id: string | null) => void;
   onExpand: (id: string) => void;
 }
@@ -52,16 +63,19 @@ const MINIMAP_COLOR: Record<string, string> = {
 };
 
 export function Graph(props: Props) {
-  const { nodes, edges, pipelines, adj, visible, hiddenCounts, threadCounts, selectedId, viewed, focus, fitKey, onSelect, onExpand } = props;
+  const { nodes, edges, pipelines, adj, visible, hiddenCounts, threadCounts, selectedId, viewed, focus, fitKey, fileSpecs, classified, onToggleKey, onToggleLane, onFocusNode, onSelect, onExpand } = props;
   const rf = useReactFlow();
 
   const visibleNodes = useMemo(() => nodes.filter((n) => visible.has(n.id)), [nodes, visible]);
   const visibleEdges = useMemo(() => edges.filter((e) => visible.has(e.source) && visible.has(e.target)), [edges, visible]);
-  const groupMode = useMemo(() => new Set(visibleNodes.map((n) => n.pipelineId).filter(Boolean)).size > 1, [visibleNodes]);
+  // a pipeline that hosts file cards needs its box even when it is the only one on the canvas
+  const groupMode = useMemo(() => new Set(visibleNodes.map((n) => n.pipelineId).filter(Boolean)).size > 1 || fileSpecs.groups.length > 0, [visibleNodes, fileSpecs.groups.length]);
 
   // Only re-layout when the visible set (or its edges) changes, not on selection/viewed changes.
-  const layout = useMemo(() => layoutGraph(visibleNodes, visibleEdges, groupMode), [visibleNodes, visibleEdges, groupMode]);
+  const lineage = useMemo(() => layoutGraph(visibleNodes, visibleEdges, groupMode), [visibleNodes, visibleEdges, groupMode]);
+  const layout = useMemo(() => layoutCanvas(lineage, fileSpecs.groups, fileSpecs.lane), [lineage, fileSpecs]);
   const posById = useMemo(() => new Map(layout.nodes.map((l) => [l.id, l])), [layout]);
+  const itemById = useMemo(() => new Map(layout.items.flatMap((i) => (i.kind === "file" ? [[i.id, i] as const] : []))), [layout]);
 
   const pathSet = useMemo(() => {
     if (!selectedId || !adj.up.has(selectedId)) return null;
@@ -78,11 +92,22 @@ export function Graph(props: Props) {
     for (const g of layout.groups) {
       const p = pipeById.get(g.id);
       const changed = visibleNodes.filter((n) => n.pipelineId === g.id && n.status !== "unchanged").length;
+      const def = fileSpecs.groups.find((x) => x.pipelineId === g.id)?.hasDefinition ? classified.definitions.get(g.id) : undefined;
       const gn: GroupFlowNode = {
         id: `pipeline:${g.id}`,
         type: "pipelineGroup",
         position: { x: g.x, y: g.y },
-        data: { label: p?.name ?? g.id, changed, hasError: Boolean(p?.parseErrors) },
+        data: {
+          label: p?.name ?? g.id,
+          changed,
+          hasError: Boolean(p?.parseErrors),
+          pipelineId: g.id,
+          orphan: g.orphan,
+          row: g.row ? { ...g.row, x: g.row.x - g.x, y: g.row.y - g.y } : null,
+          onToggleKey,
+          onSelectFile: onSelect,
+          ...(def ? { definition: { file: def, viewed: viewed.has(def.id), selected: def.id === selectedId, threads: threadCounts.get(def.id) } } : {}),
+        },
         style: { width: g.width, height: g.height },
         width: g.width,
         height: g.height,
@@ -118,8 +143,51 @@ export function Graph(props: Props) {
       };
       out.push(an);
     }
+    // a child must come after its parent
+    if (layout.lane) {
+      const l = layout.lane;
+      const ln: LaneFlowNode = {
+        id: "lane",
+        type: "lane",
+        position: { x: l.x, y: l.y },
+        data: { collapsed: l.collapsed, total: l.total, sections: l.sections, onToggleLane, onToggleKey },
+        style: { width: l.width, height: l.height },
+        width: l.width,
+        height: l.height,
+        draggable: false,
+        selectable: false,
+        focusable: false,
+        zIndex: -1,
+      };
+      out.unshift(ln);
+    }
+    for (const it of layout.items) {
+      const parent = it.parent === "lane" ? layout.lane : groupById.get(it.parent.replace(/^pipeline:/, ""));
+      if (!parent) continue;
+      const position = { x: it.x - parent.x, y: it.y - parent.y };
+      if (it.kind === "more") {
+        const mn: MoreFlowNode = { id: `more:${it.key}`, type: "fileMore", position, parentId: it.parent, data: { expandKey: it.key, count: it.count, onToggleKey }, draggable: false, selectable: false, focusable: false, width: FILE_W, height: FILE_H };
+        out.push(mn);
+        continue;
+      }
+      const cf = classified.byId.get(it.id);
+      if (!cf) continue;
+      const fnode: FileFlowNode = {
+        id: it.id,
+        type: "file",
+        position,
+        parentId: it.parent,
+        data: { file: cf, viewed: viewed.has(it.id), threads: threadCounts.get(it.id), onKeyboardFocus: onFocusNode },
+        selected: it.id === selectedId,
+        draggable: false,
+        focusable: false,
+        width: FILE_W,
+        height: FILE_H,
+      };
+      out.push(fnode);
+    }
     return out;
-  }, [layout, visibleNodes, posById, groupMode, pipelines, pathSet, viewed, hiddenCounts, threadCounts, selectedId, onExpand]);
+  }, [layout, visibleNodes, posById, groupMode, pipelines, pathSet, viewed, hiddenCounts, threadCounts, selectedId, onExpand, onSelect, onToggleKey, onToggleLane, onFocusNode, classified, fileSpecs.groups]);
 
   const flowEdges = useMemo<FlowEdge[]>(
     () =>
@@ -141,26 +209,8 @@ export function Graph(props: Props) {
   );
 
   // Geometry is fully known from the pure layout, so fit to it directly instead of
-  // relying on React Flow's measurement timing.
-  const bounds = useMemo(() => {
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const l of layout.nodes) {
-      minX = Math.min(minX, l.x);
-      minY = Math.min(minY, l.y);
-      maxX = Math.max(maxX, l.x + NODE_W);
-      maxY = Math.max(maxY, l.y + NODE_H);
-    }
-    for (const g of layout.groups) {
-      minX = Math.min(minX, g.x);
-      minY = Math.min(minY, g.y);
-      maxX = Math.max(maxX, g.x + g.width);
-      maxY = Math.max(maxY, g.y + g.height);
-    }
-    return Number.isFinite(minX) ? { x: minX, y: minY, width: maxX - minX, height: maxY - minY } : null;
-  }, [layout]);
+  // relying on React Flow's measurement timing. The bounds include the file lane.
+  const bounds = layout.bounds;
 
   const hostRef = useRef<HTMLDivElement>(null);
   const viewportFor = useCallback((b: { x: number; y: number; width: number; height: number }) => {
@@ -194,11 +244,22 @@ export function Graph(props: Props) {
   useEffect(() => {
     if (!focus) return;
     const t = window.setTimeout(() => {
-      const p = posById.get(focus.id);
       const host = hostRef.current;
-      if (!p || !host) return;
+      if (!host) return;
+      if (focus.id === LANE_FOCUS_ID) {
+        // explicit navigation to the lane: bring its title bar and the first rows to the top of the canvas
+        const l = layout.lane;
+        if (!l) return;
+        const top = { x: l.x, y: l.y, width: l.width, height: Math.min(l.height, Math.max(l.width / 2.2, 120)) };
+        void rf.setViewport(viewportFor(top), { duration: 300 });
+        return;
+      }
+      const card = itemById.get(focus.id);
+      const p = card ? { x: card.x, y: card.y } : posById.get(focus.id);
+      if (!p) return;
+      const size = card ? { width: FILE_W, height: FILE_H } : { width: NODE_W, height: NODE_H };
       // Only navigation that starts outside the graph gets here, and it never zooms or moves a node that is already fully visible.
-      const target = panTarget({ x: p.x, y: p.y, width: NODE_W, height: NODE_H }, rf.getViewport(), { width: host.clientWidth, height: host.clientHeight });
+      const target = panTarget({ x: p.x, y: p.y, ...size }, rf.getViewport(), { width: host.clientWidth, height: host.clientHeight });
       if (target) void rf.setViewport(target, { duration: 300 });
     }, 40);
     return () => window.clearTimeout(t);
@@ -212,7 +273,7 @@ export function Graph(props: Props) {
       edges={flowEdges}
       nodeTypes={nodeTypes}
       onNodeClick={(_, n) => {
-        if (n.type === "asset") onSelect(n.id);
+        if (n.type === "asset" || n.type === "file") onSelect(n.id);
       }}
       onPaneClick={() => onSelect(null)}
       autoPanOnNodeFocus={false}
@@ -234,7 +295,11 @@ export function Graph(props: Props) {
         pannable
         zoomable
         position="bottom-right"
-        nodeColor={(n) => (n.type === "asset" ? MINIMAP_COLOR[visualKind((n.data as { asset: AssetNode }).asset)] ?? "gray" : "transparent")}
+        nodeColor={(n) => {
+          if (n.type === "asset") return MINIMAP_COLOR[visualKind((n.data as { asset: AssetNode }).asset)] ?? "gray";
+          if (n.type === "file") return MINIMAP_COLOR[fileKind((n.data as { file: Classified["all"][number] }).file)] ?? "gray";
+          return "transparent";
+        }}
         nodeStrokeWidth={0}
         maskColor="var(--minimap-mask)"
       />

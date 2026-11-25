@@ -298,7 +298,7 @@ func ListPRs(ctx context.Context, repo, state, query string, limit int) ([]model
 			labels = append(labels, l.Name)
 		}
 		prs = append(prs, model.PRSummary{
-			Number: v.Number, Title: v.Title, URL: v.URL, Author: v.Author.Login, State: v.State,
+			Repo: repo, Number: v.Number, Title: v.Title, URL: v.URL, Author: v.Author.Login, State: v.State,
 			IsDraft: v.IsDraft, BaseRef: v.BaseRefName, HeadRef: v.HeadRefName, UpdatedAt: v.UpdatedAt,
 			Additions: v.Additions, Deletions: v.Deletions, ChangedFiles: v.ChangedFiles,
 			ReviewDecision: v.ReviewDecision, Labels: labels,

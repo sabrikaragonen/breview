@@ -274,6 +274,28 @@
      "html": "<p>Do we want <code>--downstream</code> in CI? It will run the exec dashboard on every PR.</p>"
     }
    ]
+  },
+  {
+   "id": "RT_9",
+   "path": "pipelines/ecommerce/macros/currency.sql",
+   "line": 2,
+   "startLine": null,
+   "side": "RIGHT",
+   "isResolved": false,
+   "isOutdated": false,
+   "diffHunk": "@@ -0,0 +1,3 @@\n+{% macro to_usd(amount, currency) -%}\n+  {{ amount }} * (select rate from fx.rates where code = {{ currency }})",
+   "comments": [
+    {
+     "id": "RC_13",
+     "kind": "inline",
+     "author": "sabri",
+     "isBot": false,
+     "avatarUrl": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMDk2OWRhIi8+PHRleHQgeD0iMjAiIHk9IjI3IiBmb250LXNpemU9IjIwIiBmb250LWZhbWlseT0ic2Fucy1zZXJpZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZiI+UzwvdGV4dD48L3N2Zz4=",
+     "createdAt": "2026-03-10T10:36:00Z",
+     "url": "https://github.com/acme/data-platform/pull/1423#RC_13",
+     "html": "<p>This joins <code>fx.rates</code> per row. Can the rate be looked up once per day instead?</p>"
+    }
+   ]
   }
  ],
  "truncated": false

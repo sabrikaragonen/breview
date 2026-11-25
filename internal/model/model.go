@@ -159,6 +159,7 @@ type DiffSection struct {
 
 // PRSummary is one row of the PR picker.
 type PRSummary struct {
+	Repo           string   `json:"repo"` // "owner/name"
 	Number         int      `json:"number"`
 	Title          string   `json:"title"`
 	URL            string   `json:"url"`
@@ -173,6 +174,45 @@ type PRSummary struct {
 	ChangedFiles   int      `json:"changedFiles"`
 	ReviewDecision string   `json:"reviewDecision"`
 	Labels         []string `json:"labels"`
+}
+
+// RepoSummary is one repository the viewer can access (GET /api/repos).
+type RepoSummary struct {
+	NameWithOwner    string `json:"nameWithOwner"`
+	Owner            string `json:"owner"`
+	Name             string `json:"name"`
+	IsPrivate        bool   `json:"isPrivate"`
+	IsFork           bool   `json:"isFork"`
+	IsArchived       bool   `json:"isArchived"`
+	Description      string `json:"description"`
+	PushedAt         string `json:"pushedAt"` // ISO 8601, "" if never pushed
+	OpenPRs          int    `json:"openPRs"`
+	ViewerPermission string `json:"viewerPermission"`
+}
+
+// RepoList is the response of GET /api/repos.
+type RepoList struct {
+	Viewer    string        `json:"viewer"`
+	Repos     []RepoSummary `json:"repos"`
+	Truncated bool          `json:"truncated"`
+	// FetchedAt is when the list was read from GitHub (RFC 3339). Stale is set
+	// when an older list is served while a refresh runs in the background.
+	FetchedAt string `json:"fetchedAt"`
+	Stale     bool   `json:"stale,omitempty"`
+	// Orgs are the logins of the organisations the viewer belongs to; used to
+	// build the "all" PR search, not part of the response.
+	Orgs []string `json:"-"`
+}
+
+// PRSearchResult is the response of GET /api/search/prs.
+type PRSearchResult struct {
+	PRs       []PRSummary `json:"prs"`
+	Truncated bool        `json:"truncated"`
+	Scope     string      `json:"scope"`
+	// StatsIncomplete (additive, omitted when false) is set when GitHub timed
+	// out computing additions/deletions/changedFiles/reviewDecision for some
+	// PRs, which then show zeros/"".
+	StatsIncomplete bool `json:"statsIncomplete,omitempty"`
 }
 
 // Conversation is the PR description, its timeline comments and inline review threads.

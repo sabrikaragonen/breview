@@ -212,6 +212,13 @@ func run() error {
 			return github.GetConversation(ctx, github.RunGraphQL, repo, number)
 		}
 		gql := github.RunGraphQL
+		opts.Repos = func(ctx context.Context) (model.RepoList, error) { return github.ListRepos(ctx, gql) }
+		if d, err := appdirs.Cache(); err == nil {
+			opts.ReposCacheFile = filepath.Join(d, "repos.json")
+		}
+		opts.SearchPRs = func(ctx context.Context, p github.SearchParams, repos model.RepoList) (model.PRSearchResult, error) {
+			return github.SearchPRs(ctx, gql, p, repos)
+		}
 		opts.AddComment = func(ctx context.Context, repo string, n int, body string) (model.Comment, error) {
 			return github.AddComment(ctx, gql, repo, n, body)
 		}

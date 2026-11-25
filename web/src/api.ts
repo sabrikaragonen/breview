@@ -1,7 +1,8 @@
 import { ReviewCache, refKey } from "./lib/reviewCache";
 import { addComment, addReply, addThread, setResolved } from "./lib/conversationEdit";
 import { mockMarkdown } from "./lib/mockMarkdown";
-import type { AppConfig, Comment, Conversation, PRRef, PRStateFilter, PRSummary, Review, ReviewStatus, Thread } from "./types";
+import type { AppConfig, Comment, Conversation, PRRef, PRStateFilter, PRSummary, ReposResult, RepoSummary, Review, ReviewStatus, SearchParams, SearchResult, Thread } from "./types";
+import { createManyRepos, fixtureRepos, inScope, mockRepoPRs } from "./fixtures/repos";
 
 export interface LoadResult {
   review: Review;
@@ -84,7 +85,8 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 // ---- config ----
 
 export async function fetchConfig(): Promise<ConfigResult> {
-  if (params().get("mock")) return { config: { defaultRepo: "acme/data-platform", local: false, viewer: MOCK_VIEWER }, mock: true };
+  // ?mockdefault=none: no configured default repo
+  if (params().get("mock")) return { config: { defaultRepo: params().get("mockdefault") === "none" ? "" : "acme/data-platform", local: false, viewer: MOCK_VIEWER }, mock: true };
   try {
     const res = await fetch("/api/config");
     if (res.status === 404 && !import.meta.env.DEV) {
@@ -106,7 +108,7 @@ export async function fetchConfig(): Promise<ConfigResult> {
 
 const titles = new Map<string, string>();
 export function rememberTitles(repo: string, prs: readonly PRSummary[]): void {
-  for (const p of prs) titles.set(`${repo}#${p.number}`, p.title);
+  for (const p of prs) titles.set(`${p.repo || repo}#${p.number}`, p.title);
 }
 export function knownTitle(ref: PRRef): string | undefined {
   return titles.get(`${ref.repo}#${ref.number}`);
@@ -129,27 +131,101 @@ export async function fetchPRs(
   const res = await fetch(url("/api/prs", { repo, state, q: q.trim(), limit }), { signal });
   if (!res.ok) throw await httpError(res, "GET /api/prs");
   const body = (await res.json()) as { repo: string; prs: PRSummary[] | null };
-  const prs = body.prs ?? [];
+  const prs = (body.prs ?? []).map((p) => (p.repo ? p : { ...p, repo: body.repo || repo }));
   rememberTitles(repo, prs);
   return { repo: body.repo || repo, prs };
 }
+
+let mockBase: PRSummary[] | null = null;
+/** The fixture PR list of acme/data-platform with times moved forward so the "x ago" labels stay fresh. */
+async function baseMockPRs(): Promise<PRSummary[]> {
+  if (mockBase) return mockBase;
+  const raw = (await import("./fixtures/prs.json")).default as Omit<PRSummary, "repo">[];
+  const newest = Math.max(...raw.map((p) => Date.parse(p.updatedAt)));
+  const shift = Date.now() - 35 * 60_000 - newest;
+  mockBase = raw.map((p) => ({ ...p, repo: "acme/data-platform", updatedAt: new Date(Date.parse(p.updatedAt) + shift).toISOString() }));
+  return mockBase;
+}
+
+const matchesQuery = (p: PRSummary, q: string) => {
+  const needle = q.trim().toLowerCase();
+  return !needle || [`#${p.number}`, p.title, p.author, p.headRef, p.repo, ...p.labels].some((s) => s.toLowerCase().includes(needle));
+};
 
 async function mockPRs(repo: string, kind: string, state: PRStateFilter, q: string): Promise<PRSummary[]> {
   let all: PRSummary[];
   if (kind === "many") {
     all = (await import("./fixtures/manyPrs")).createManyPRs(repo, 200);
   } else {
-    const raw = (await import("./fixtures/prs.json")).default as PRSummary[];
-    const newest = Math.max(...raw.map((p) => Date.parse(p.updatedAt)));
-    const shift = Date.now() - 35 * 60_000 - newest; // keep the fixture's "x ago" labels fresh
-    all = raw.map((p) => ({ ...p, updatedAt: new Date(Date.parse(p.updatedAt) + shift).toISOString(), url: p.url.replace("acme/data-platform", repo) }));
+    const base = await baseMockPRs();
+    const known = mockRepoList(kind).find((r) => r.nameWithOwner === repo);
+    // a repo that is in the mock list gets its own PRs (as many open ones as its badge says); anything typed by hand gets the base list
+    all = known ? mockRepoPRs(known, base, MOCK_VIEWER) : base.map((p) => ({ ...p, repo, url: p.url.replace("acme/data-platform", repo) }));
   }
-  const needle = q.trim().toLowerCase();
-  return all.filter(
-    (p) =>
-      (state === "all" || p.state.toLowerCase() === state) &&
-      (!needle || [`#${p.number}`, p.title, p.author, p.headRef, ...p.labels].some((s) => s.toLowerCase().includes(needle))),
-  );
+  return all.filter((p) => (state === "all" || p.state.toLowerCase() === state) && matchesQuery(p, q));
+}
+
+// ---- repositories and cross-repo PR search ----
+
+const mockRepoCache = new Map<string, RepoSummary[]>();
+function mockRepoList(kind: string): RepoSummary[] {
+  let list = mockRepoCache.get(kind);
+  if (!list) {
+    list = kind === "manyrepos" ? createManyRepos(1000) : fixtureRepos();
+    mockRepoCache.set(kind, list);
+  }
+  return list;
+}
+
+const mockAllCache = new Map<string, PRSummary[]>();
+async function mockAllPRs(kind: string): Promise<PRSummary[]> {
+  let all = mockAllCache.get(kind);
+  if (!all) {
+    const base = await baseMockPRs();
+    all = mockRepoList(kind).flatMap((r) => mockRepoPRs(r, base, MOCK_VIEWER));
+    mockAllCache.set(kind, all);
+  }
+  return all;
+}
+
+const mockLatency = (fallback: number) => (params().has("mockdelay") ? mockDelay() : fallback);
+
+/** Every repository the viewer can access, most recently pushed first. `?mockrepos=error` makes the mock fail; `?mock=manyrepos` returns 1000. */
+export async function fetchRepos(opts: { signal: AbortSignal; refresh?: boolean }): Promise<ReposResult> {
+  const kind = mockKind();
+  if (kind) {
+    await sleep(mockLatency(kind === "manyrepos" ? 900 : 600), opts.signal);
+    if (params().get("mockrepos") === "error") throw new ApiError("GitHub GraphQL request failed: 502 Bad Gateway (mock)", 502);
+    return { viewer: MOCK_VIEWER, repos: mockRepoList(kind), truncated: kind === "manyrepos" };
+  }
+  const res = await fetch(url("/api/repos", { refresh: opts.refresh ? 1 : undefined }), { signal: opts.signal });
+  if (!res.ok) throw await httpError(res, "GET /api/repos");
+  const body = (await res.json()) as Partial<ReposResult>;
+  return { viewer: body.viewer ?? "", repos: body.repos ?? [], truncated: body.truncated ?? false };
+}
+
+/** Pull requests across all repositories (review requested, authored, involved, everything). */
+export async function searchPRs(p: SearchParams, opts: { signal?: AbortSignal; refresh?: boolean } = {}): Promise<SearchResult> {
+  const kind = mockKind();
+  if (kind) {
+    // ?mocksearch=error | slow (4 s) | norequests (nothing is waiting for the viewer's review)
+    const mode = params().get("mocksearch");
+    await sleep(mode === "slow" ? 4000 : mockLatency(300), opts.signal);
+    if (mode === "error") throw new ApiError("GitHub search request failed: 502 Bad Gateway (mock)", 502);
+    if (mode === "norequests" && p.scope === "review-requested") return { prs: [], truncated: false, scope: p.scope };
+    const hits = (await mockAllPRs(kind))
+      .filter((pr) => (p.state === "all" || pr.state.toLowerCase() === p.state) && inScope(p.scope, pr) && matchesQuery(pr, p.q))
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    const prs = hits.slice(0, p.limit);
+    rememberTitles("", prs);
+    return { prs, truncated: hits.length > prs.length, scope: p.scope };
+  }
+  const res = await fetch(url("/api/search/prs", { scope: p.scope, state: p.state, q: p.q.trim(), limit: p.limit, refresh: opts.refresh ? 1 : undefined }), { signal: opts.signal });
+  if (!res.ok) throw await httpError(res, "GET /api/search/prs");
+  const body = (await res.json()) as Partial<SearchResult>;
+  const prs = body.prs ?? [];
+  rememberTitles("", prs);
+  return { prs, truncated: body.truncated ?? false, scope: body.scope ?? p.scope };
 }
 
 // ---- review ----
@@ -221,7 +297,9 @@ async function loadFixture(kind: string): Promise<Review> {
     return createBigReview(500);
   }
   const mod = await import("./fixtures/review.json");
-  const review = structuredClone(mod.default) as Review;
+  // ?mock=manyfiles adds 300 changed files outside the assets, for the file lane's scale behaviour
+  const { withManyFiles, withMockFiles } = await import("./fixtures/files");
+  const review = (kind === "manyfiles" ? withManyFiles : withMockFiles)(structuredClone(mod.default) as Review);
   if (kind === "empty") {
     // a PR that only touches non-asset files
     return {

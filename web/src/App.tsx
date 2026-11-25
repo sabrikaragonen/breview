@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchConfig, mockReason } from "./api";
-import type { AppConfig, PRRef, Review, ScopeMode } from "./types";
+import type { AppConfig, PRRef, Review, ScopeMode, Thread, ViewId } from "./types";
 import { buildAdjacency, changedAncestors, changedOrder, computeScope, hiddenNeighbourCounts, isChanged, pipelineStats } from "./lib/graph";
 import { useHashSelection } from "./hooks/useHashSelection";
 import { useViewed } from "./hooks/useViewed";
 import { useTheme } from "./hooks/useTheme";
-import { readStorage, writeStorage } from "./hooks/storage";
+import { readStorage, useStoredState, writeStorage } from "./hooks/storage";
 import { useRoute } from "./hooks/useRoute";
+import { browseRoute } from "./lib/route";
 import { useReview, refKey } from "./hooks/useReview";
 import { useConversation, type ConversationHandle } from "./hooks/useConversation";
 import { buildPathIndex, conversationBadge, sortThreads, threadsByNode } from "./lib/conversation";
+import { classifyFiles, isFileId, laneKey, pipeKey, threadsByFile } from "./lib/files";
+import { fileSpecs, LANE_FOCUS_ID } from "./lib/fileLayout";
 import { writeProgress } from "./lib/progress";
 import { TopBar, type TopBarNav } from "./components/TopBar";
-import { PRPicker } from "./components/PRPicker";
+import { PRBrowser } from "./components/PRBrowser";
 import { ReviewLoading } from "./components/ReviewLoading";
 import { ReviewRefContext } from "./components/ReviewRefContext";
 import { CommentingProvider } from "./components/CommentingProvider";
@@ -20,6 +23,7 @@ import { useCommenting } from "./components/CommentingContext";
 import { Graph, type FocusRequest } from "./components/Graph";
 import { GraphToolbar } from "./components/GraphToolbar";
 import { DetailPanel } from "./components/DetailPanel";
+import { FileDetailPanel } from "./components/FileDetailPanel";
 import { ConversationDrawer } from "./components/ConversationDrawer";
 import { FilesDrawer, FilesList, filesCount, type FilesContent } from "./components/FilesDrawer";
 
@@ -40,9 +44,9 @@ export default function App() {
 
   const config = cfg.phase === "ready" ? cfg.config : null;
   const initial = config && !config.local ? config.initial : undefined;
-  const landing = route.repo === "" && route.pr === null;
+  const landing = route.repo === "" && route.pr === null && route.view === null;
   useEffect(() => {
-    if (initial && landing) navigate({ repo: initial.repo, pr: initial.number }, { replace: true });
+    if (initial && landing) navigate({ repo: initial.repo, pr: initial.number, view: null }, { replace: true });
   }, [initial, landing, navigate]);
 
   if (cfg.phase === "loading") {
@@ -65,17 +69,16 @@ export default function App() {
   if (cfg.config.local) return <ReviewScreen pr={null} viewer="" theme={theme} />;
 
   const repo = route.repo || cfg.config.defaultRepo;
-  const openPR = (ref: PRRef) => navigate({ repo: ref.repo, pr: ref.number });
   if (route.pr !== null && repo) {
-    return <ReviewScreen pr={{ repo, number: route.pr }} viewer={cfg.config.viewer ?? ""} theme={theme} navigate={navigate} />;
+    return <ReviewScreen pr={{ repo, number: route.pr }} origin={route.view} viewer={cfg.config.viewer ?? ""} theme={theme} navigate={navigate} />;
   }
   if (initial && landing) return <div className="center-state" role="status"><div className="spinner" aria-hidden="true" /></div>;
   return (
-    <PRPicker
-      repo={repo}
+    <PRBrowser
+      route={route}
+      defaultRepo={cfg.config.defaultRepo}
       banner={route.pr !== null ? `Pull request #${route.pr} needs a repository: pick one below.` : undefined}
-      onOpenRepo={(r) => navigate({ repo: r, pr: null })}
-      onOpenPR={openPR}
+      navigate={navigate}
       theme={theme.pref}
       onTheme={theme.cycle}
       version={cfg.config.version}
@@ -87,11 +90,12 @@ type ReviewNav = Omit<TopBarNav, "switcherOpen" | "onSwitcherOpen">;
 type Nav = ReturnType<typeof useRoute>["navigate"];
 
 /** One PR (or the single local review when `pr` is null): load, show progress, errors, then the workspace. */
-function ReviewScreen({ pr, viewer, theme, navigate }: { pr: PRRef | null; viewer: string; theme: ReturnType<typeof useTheme>; navigate?: Nav }) {
+function ReviewScreen({ pr, origin = null, viewer, theme, navigate }: { pr: PRRef | null; /** the cross-repo view this review was opened from */ origin?: ViewId | null; viewer: string; theme: ReturnType<typeof useTheme>; navigate?: Nav }) {
   const { state, reload, notice } = useReview(pr);
   const conversation = useConversation(pr); // in parallel with the review; never blocks the graph
   const key = refKey(pr);
-  const back = navigate && pr ? () => navigate({ repo: pr.repo, pr: null }) : undefined;
+  const allRoute = pr ? browseRoute(origin, pr.repo) : null;
+  const back = navigate && allRoute ? () => navigate(allRoute) : undefined;
 
   useEffect(() => {
     if (state.phase === "ready") document.title = `${state.result.review.pr.title} · breview`;
@@ -112,10 +116,12 @@ function ReviewScreen({ pr, viewer, theme, navigate }: { pr: PRRef | null; viewe
     );
   }
   const nav: ReviewNav | null =
-    navigate && pr
+    navigate && pr && allRoute
       ? {
-          onOpenPR: (ref) => navigate({ repo: ref.repo, pr: ref.number }),
-          onAll: () => navigate({ repo: pr.repo, pr: null }),
+          // a PR picked from a cross-repo scope remembers that view as where "back" goes; one from the repo list keeps the current origin
+          onOpenPR: (ref, from) => navigate({ repo: ref.repo, pr: ref.number, view: from ?? origin }),
+          onAll: () => navigate(allRoute),
+          allRoute,
           onRefresh: () => reload(true),
         }
       : null;
@@ -145,6 +151,12 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
     return Number.isFinite(v) && v >= 320 ? v : 560;
   });
   const { viewed, toggle } = useViewed(review.pr);
+  const [showFiles, setShowFiles] = useStoredState<boolean>("breview:show-files", true, (v): v is boolean => typeof v === "boolean");
+  const [laneCollapsed, setLaneCollapsed] = useStoredState<boolean>("breview:files-lane-collapsed", false, (v): v is boolean => typeof v === "boolean");
+  // the lane was opened for a selection or a "go to" without touching the remembered preference
+  const [laneRevealed, setLaneRevealed] = useState(false);
+  // "+N more" expansions of this PR; in memory only
+  const [fileExpanded, setFileExpanded] = useState<ReadonlySet<string>>(new Set());
   const searchRef = useRef<HTMLInputElement>(null);
   const reveal = useCommenting()?.reveal ?? null;
 
@@ -169,16 +181,36 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
     return m;
   }, [nodeThreads]);
 
+  const fileThreadsRef = useRef<ReadonlyMap<string, Thread[]>>(new Map());
   // a thread marker in a diff was clicked: the asset panel shows threads of its own files; anything else lives in the Conversation drawer
   useEffect(() => {
     if (!reveal) return;
-    const inPanel = selectedId !== null && (nodeThreads.get(selectedId) ?? []).some((t) => t.id === reveal.id);
+    const inPanel = selectedId !== null && ((nodeThreads.get(selectedId) ?? []).some((t) => t.id === reveal.id) || (fileThreadsRef.current.get(selectedId) ?? []).some((t) => t.id === reveal.id));
     if (inPanel) return;
     setFilesOpen(false);
     setConvOpen(true);
   }, [reveal]);
 
-  const changedIds = order;
+  const classified = useMemo(() => classifyFiles(review.pipelines, review.otherFiles), [review]);
+  const noAssetChanges = review.nodes.every((n) => !isChanged(n));
+  const filesShown = showFiles || noAssetChanges;
+  const specs = useMemo(
+    () => fileSpecs(classified, { show: filesShown, pipelineId, expanded: fileExpanded, laneCollapsed: laneCollapsed && !laneRevealed }),
+    [classified, filesShown, pipelineId, fileExpanded, laneCollapsed, laneRevealed],
+  );
+  const fileThreads = useMemo(() => {
+    const m = threadsByFile(classified.all, review.nodes, convData?.threads ?? []);
+    for (const [id, list] of m) m.set(id, sortThreads(list));
+    return m;
+  }, [classified, review, convData]);
+  const allThreads = useMemo(() => new Map([...nodeThreads, ...fileThreads]), [nodeThreads, fileThreads]);
+  const allThreadCounts = useMemo(() => {
+    const m = new Map(threadCounts);
+    for (const [id, list] of fileThreads) m.set(id, { open: list.filter((t) => !t.isResolved).length, total: list.length });
+    return m;
+  }, [threadCounts, fileThreads]);
+
+  const changedIds = useMemo(() => [...order, ...classified.all.map((f) => f.id)], [order, classified]);
   const reviewedCount = useMemo(() => changedIds.filter((id) => viewed.has(id)).length, [changedIds, viewed]);
 
   // lets the PR picker show "4 / 12 reviewed" for PRs you have started
@@ -194,13 +226,56 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
     // Broken the same way before and after the PR is not this PR's problem.
     (p) => p.parseErrors && p.parseErrors.base !== p.parseErrors.head,
   );
+  fileThreadsRef.current = fileThreads;
   const selected = selectedId ? byId.get(selectedId) : undefined;
+  const selectedFile = selectedId && isFileId(selectedId) ? classified.byId.get(selectedId) : undefined;
 
   const focusNode = useCallback((id: string) => setFocus((f) => ({ id, nonce: (f?.nonce ?? 0) + 1 })), []);
+
+  /** Makes the card of a file visible (toggle on, lane open, group expanded, pipeline filter cleared) and pans to it. */
+  const revealFile = useCallback(
+    (id: string) => {
+      const cf = classified.byId.get(id);
+      if (!cf) return;
+      setShowFiles(true);
+      if (pipelineId !== null && (cf.placement.kind === "lane" || cf.placement.pipelineId !== pipelineId)) setPipelineId(null);
+      const key = cf.placement.kind === "lane" ? laneKey(cf.placement.groupKey) : cf.placement.kind === "pipeline" ? pipeKey(cf.placement.pipelineId) : null;
+      if (cf.placement.kind === "lane") setLaneRevealed(true);
+      if (key) {
+        const list = cf.placement.kind === "lane" ? classified.lane.find((g) => g.key === (cf.placement as { groupKey: string }).groupKey)?.files : classified.inPipeline.get((cf.placement as { pipelineId: string }).pipelineId);
+        if (list && list.indexOf(cf) >= 11) setFileExpanded((prev) => new Set(prev).add(key));
+      }
+      focusNode(id);
+    },
+    [classified, pipelineId, setShowFiles, focusNode],
+  );
+
+  const toggleKey = useCallback((key: string, expanded: boolean) => {
+    setFileExpanded((prev) => {
+      const next = new Set(prev);
+      if (expanded) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+  const toggleLane = useCallback(() => {
+    setLaneRevealed(false);
+    setLaneCollapsed(!(laneCollapsed && !laneRevealed));
+  }, [laneCollapsed, laneRevealed, setLaneCollapsed]);
+  const goToLane = useCallback(() => {
+    setShowFiles(true);
+    setLaneRevealed(true);
+    setPipelineId(null);
+    setFocus((f) => ({ id: LANE_FOCUS_ID, nonce: (f?.nonce ?? 0) + 1 }));
+  }, [setShowFiles]);
 
   const select = useCallback(
     (id: string | null, opts?: { focus?: boolean }) => {
       setSelectedId(id);
+      if (id && opts?.focus && isFileId(id)) {
+        revealFile(id);
+        return;
+      }
       if (id && opts?.focus) {
         const n = byId.get(id);
         if (n && !visible.has(id)) {
@@ -210,7 +285,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
         focusNode(id);
       }
     },
-    [setSelectedId, byId, visible, pipelineId, focusNode],
+    [setSelectedId, byId, visible, pipelineId, focusNode, revealFile],
   );
 
   const expand = useCallback((id: string) => setExpanded((prev) => new Set(prev).add(id)), []);
@@ -220,18 +295,18 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
   };
 
   // an id from a stale URL hash (or removed from scope) should not leave a ghost panel
-  const selectedValid = selected !== undefined;
+  const selectedValid = selected !== undefined || selectedFile !== undefined;
 
   const step = useCallback(
     (dir: 1 | -1) => {
-      const list = order.filter((id) => visible.has(id));
+      const list = [...order.filter((id) => visible.has(id)), ...specs.visible.map((f) => f.id)];
       if (!list.length) return;
       const i = selectedId ? list.indexOf(selectedId) : -1;
       const next = i === -1 ? (dir === 1 ? 0 : list.length - 1) : (i + dir + list.length) % list.length;
       const id = list[next];
       if (id) select(id, { focus: true });
     },
-    [order, visible, selectedId, select],
+    [order, visible, specs, selectedId, select],
   );
 
   useEffect(() => {
@@ -273,8 +348,10 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
     if (selected) {
       if (!visible.has(selected.id)) setExpanded((prev) => new Set(prev).add(selected.id));
       focusNode(selected.id);
+    } else if (selectedFile) {
+      revealFile(selectedFile.id);
     }
-  }, [selected, visible, focusNode]);
+  }, [selected, selectedFile, visible, focusNode, revealFile]);
 
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -294,7 +371,6 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
     window.addEventListener("pointerup", up);
   };
 
-  const noAssetChanges = review.nodes.every((n) => !isChanged(n));
   const upstream = selected ? adj.up.get(selected.id) ?? [] : [];
   const downstream = selected ? adj.down.get(selected.id) ?? [] : [];
   const whyAncestors = useMemo(() => (selected && selected.impacted ? changedAncestors(selected.id, review.nodes, review.edges, adj) : []), [selected, review, adj]);
@@ -305,6 +381,8 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
         review={review}
         reviewed={reviewedCount}
         total={changedIds.length}
+        otherFiles={classified.lane.reduce((n, g) => n + g.files.length, 0)}
+        onGoToLane={goToLane}
         filesCount={filesCount(filesContent)}
         conversation={conversation && { count: convData ? conversationBadge(convData) : null, onOpen: () => { setFilesOpen(false); setConvOpen(true); } }}
         onOpenFiles={() => { setConvOpen(false); setFilesOpen(true); }}
@@ -315,10 +393,10 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
             ...nav,
             switcherOpen,
             onSwitcherOpen: setSwitcherOpen,
-            onOpenPR: (ref) => {
+            onOpenPR: (ref, from) => {
               setSwitcherOpen(false);
               if (ref.repo === review.pr.repo && ref.number === review.pr.number) return;
-              nav.onOpenPR(ref);
+              nav.onOpenPR(ref, from);
             },
             onAll: () => {
               setSwitcherOpen(false);
@@ -340,7 +418,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
       )}
       <div className="main">
         <div className="graph-col">
-          {noAssetChanges ? (
+          {noAssetChanges && classified.all.length === 0 ? (
             <div className="empty">
               <h2>No asset changes in this PR</h2>
               <p className="muted">No Bruin assets were added, removed or modified. The changed files are listed below.</p>
@@ -348,17 +426,25 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
             </div>
           ) : (
             <>
-              <GraphToolbar
-                mode={mode}
-                onMode={changeMode}
-                pipelines={stats}
-                pipelineId={pipelineId}
-                onPipeline={(id) => setPipelineId(id)}
-                nodes={review.nodes}
-                visibleCount={visible.size}
-                onPick={(id) => select(id, { focus: true })}
-                searchRef={searchRef}
-              />
+              {noAssetChanges ? (
+                <div className="gnote muted small">No Bruin assets changed in this PR. The changed files are below.</div>
+              ) : (
+                <GraphToolbar
+                  mode={mode}
+                  onMode={changeMode}
+                  pipelines={stats}
+                  pipelineId={pipelineId}
+                  onPipeline={(id) => setPipelineId(id)}
+                  nodes={review.nodes}
+                  files={classified.all}
+                  showFiles={showFiles}
+                  onShowFiles={setShowFiles}
+                  hasFiles={classified.all.length > 0}
+                  visibleCount={visible.size}
+                  onPick={(id) => select(id, { focus: true })}
+                  searchRef={searchRef}
+                />
+              )}
               <div className="graph-wrap">
                 <Graph
                   nodes={review.nodes}
@@ -367,11 +453,16 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
                   adj={adj}
                   visible={visible}
                   hiddenCounts={hiddenCounts}
-                  threadCounts={threadCounts}
+                  threadCounts={allThreadCounts}
                   selectedId={selectedValid ? selectedId : null}
                   viewed={viewed}
                   focus={focus}
-                  fitKey={`${mode}|${pipelineId ?? ""}`}
+                  fitKey={`${mode}|${pipelineId ?? ""}|${filesShown}`}
+                  fileSpecs={specs}
+                  classified={classified}
+                  onToggleKey={toggleKey}
+                  onToggleLane={toggleLane}
+                  onFocusNode={focusNode}
                   onSelect={(id) => select(id)}
                   onExpand={expand}
                 />
@@ -380,6 +471,27 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
             </>
           )}
         </div>
+        {selectedFile && (
+          <>
+            <div className="resizer" role="separator" aria-orientation="vertical" aria-label="Resize detail panel" onPointerDown={startResize} />
+            <aside className="panel" style={{ width: panelWidth }} aria-label="File details">
+              <FileDetailPanel
+                key={selectedFile.id}
+                item={selectedFile}
+                prUrl={review.pr.url}
+                threads={allThreads.get(selectedFile.id) ?? []}
+                viewed={viewed.has(selectedFile.id)}
+                onToggleViewed={() => toggle(selectedFile.id)}
+                onClose={() => setSelectedId(null)}
+                onToggleWide={() => {
+                  const w = panelWidth > window.innerWidth * 0.6 ? 560 : Math.round(window.innerWidth * 0.7);
+                  setPanelWidth(w);
+                  writeStorage(PANEL_KEY, String(w));
+                }}
+              />
+            </aside>
+          </>
+        )}
         {selected && (
           <>
             <div className="resizer" role="separator" aria-orientation="vertical" aria-label="Resize detail panel" onPointerDown={startResize} />

@@ -1,14 +1,17 @@
-import type { Review } from "../types";
+import type { Review, ViewId } from "../types";
 import type { ThemePref } from "../hooks/useTheme";
 import type { PRRef } from "../types";
+import type { Route } from "../lib/route";
 import { PRSwitcher } from "./PRSwitcher";
 
 /** PR navigation; absent in local mode (single review, no picker). */
 export interface TopBarNav {
   switcherOpen: boolean;
   onSwitcherOpen: (open: boolean) => void;
-  onOpenPR: (ref: PRRef) => void;
+  onOpenPR: (ref: PRRef, origin?: ViewId) => void;
   onAll: () => void;
+  /** where "All pull requests" goes: the view the review was opened from, else the repo */
+  allRoute: Route;
   onRefresh: () => void;
 }
 
@@ -16,6 +19,9 @@ interface Props {
   review: Review;
   reviewed: number;
   total: number;
+  /** changed files that live outside every pipeline: the lane under the graph */
+  otherFiles: number;
+  onGoToLane: () => void;
   filesCount: number;
   /** null when there is no conversation (local mode) or it is not loaded: the button is hidden */
   conversation: { count: number | null; onOpen: () => void } | null;
@@ -27,7 +33,7 @@ interface Props {
 
 const THEME_ICON: Record<ThemePref, string> = { system: "◐", light: "☀", dark: "☾" };
 
-export function TopBar({ review, reviewed, total, filesCount, conversation, onOpenFiles, theme, onTheme, nav }: Props) {
+export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesCount, conversation, onOpenFiles, theme, onTheme, nav }: Props) {
   const { pr, summary } = review;
   const a = summary.assets;
   const pct = total ? Math.round((reviewed / total) * 100) : 0;
@@ -36,7 +42,7 @@ export function TopBar({ review, reviewed, total, filesCount, conversation, onOp
       <div className="tb-left">
         <img className="logo" src="./bear.svg" alt="breview" title="breview" width={26} height={26} />
         {nav ? (
-          <PRSwitcher repo={pr.repo} currentNumber={pr.number} open={nav.switcherOpen} onOpenChange={nav.onSwitcherOpen} onOpenPR={nav.onOpenPR} onAll={nav.onAll} />
+          <PRSwitcher repo={pr.repo} currentNumber={pr.number} open={nav.switcherOpen} onOpenChange={nav.onSwitcherOpen} onOpenPR={nav.onOpenPR} onAll={nav.onAll} allRoute={nav.allRoute} />
         ) : (
           <span className="muted mono small">
             {pr.repo}#{pr.number}
@@ -58,8 +64,13 @@ export function TopBar({ review, reviewed, total, filesCount, conversation, onOp
           <span className="chip c-removed">{a.removed} removed</span>
           <span className="chip c-impacted">{a.impacted} impacted</span>
           <span className="chip">{summary.filesChanged} files</span>
+          {otherFiles > 0 && (
+            <button type="button" className="chip chip-btn" onClick={onGoToLane} title="Jump to the changed files that are not part of an asset or a pipeline">
+              {otherFiles} other file{otherFiles === 1 ? "" : "s"}
+            </button>
+          )}
         </div>
-        <div className="progress" title={`${pct}% of changed assets marked viewed`}>
+        <div className="progress" title={`${pct}% of changed assets and files marked viewed`}>
           <span className="small">
             {reviewed} / {total} reviewed
           </span>

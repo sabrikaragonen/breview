@@ -1,10 +1,11 @@
 import type { PRsState } from "../hooks/usePRs";
+import type { SearchState } from "../hooks/usePRSearch";
 import type { PRStateFilter } from "../types";
 
 const STATE_WORD: Record<PRStateFilter, string> = { open: "open ", merged: "merged ", closed: "closed ", all: "" };
 
-/** Shared loading / empty / error messages for a PR list. Renders nothing when there is a list to show. */
-export function PRStatus({ state, repo, filter, q, onRetry }: { state: PRsState; repo: string; filter: PRStateFilter; q: string; onRetry: () => void }) {
+/** Shared loading / empty / error messages for a PR list. `where` completes the sentence ("in acme/web", "for Review requested"). Renders nothing when there is a list to show. */
+export function PRStatus({ state, where, filter, q, onRetry }: { state: PRsState | SearchState; where: string; filter: PRStateFilter; q: string; onRetry: () => void }) {
   if (state.phase === "error") {
     return (
       <div className="pr-status" role="alert">
@@ -24,7 +25,7 @@ export function PRStatus({ state, repo, filter, q, onRetry }: { state: PRsState;
   if (state.phase === "ready" && state.prs.length === 0) {
     return (
       <div className="pr-status">
-        <p className="muted">{q.trim() ? `No ${STATE_WORD[filter]}PRs matching “${q.trim()}” in ${repo}` : `No ${STATE_WORD[filter]}PRs in ${repo}`}</p>
+        <p className="muted">{q.trim() ? `No ${STATE_WORD[filter]}PRs matching “${q.trim()}” ${where}` : `No ${STATE_WORD[filter]}PRs ${where}`}</p>
       </div>
     );
   }

@@ -36,7 +36,7 @@ query($owner:String!,$name:String!,$number:Int!,$cc:String,$rc:String,$tc:String
 // GraphQL runs one GraphQL query with the given variables and returns the raw response.
 type GraphQL func(ctx context.Context, query string, vars map[string]string) ([]byte, error)
 
-var typedVars = map[string]bool{"number": true, "wc": true, "wr": true, "wt": true, "line": true, "startLine": true}
+var typedVars = map[string]bool{"first": true, "number": true, "wc": true, "wr": true, "wt": true, "line": true, "startLine": true}
 
 // RunGraphQL is the GraphQL implementation backed by `gh api graphql`.
 // Variables listed in typedVars are passed as integers/booleans (-F), all the

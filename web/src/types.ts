@@ -125,6 +125,8 @@ export type PRState = "OPEN" | "MERGED" | "CLOSED";
 export type PRStateFilter = "open" | "merged" | "closed" | "all";
 
 export interface PRSummary {
+  /** "owner/name"; every PR list response carries it */
+  repo: string;
   number: number;
   title: string;
   url: string;
@@ -139,6 +141,46 @@ export interface PRSummary {
   changedFiles: number;
   reviewDecision: string;
   labels: string[];
+}
+
+/** Cross-repository PR views. The value is also the `scope` of GET /api/search/prs. */
+export type ViewId = "review-requested" | "authored" | "involved" | "all";
+
+/** One repository from GET /api/repos. `openPRs` is -1 for a repository that is not in the list (typed in by hand), i.e. unknown. */
+export interface RepoSummary {
+  nameWithOwner: string;
+  owner: string;
+  name: string;
+  isPrivate: boolean;
+  isFork: boolean;
+  isArchived: boolean;
+  description: string;
+  pushedAt: string;
+  openPRs: number;
+  viewerPermission: string;
+}
+
+export interface ReposResult {
+  viewer: string;
+  repos: RepoSummary[];
+  truncated: boolean;
+  /** when the list was read from GitHub */
+  fetchedAt?: string;
+  /** an older saved list, served while the server reads a fresh one */
+  stale?: boolean;
+}
+
+export interface SearchParams {
+  scope: ViewId;
+  state: PRStateFilter;
+  q: string;
+  limit: number;
+}
+
+export interface SearchResult {
+  prs: PRSummary[];
+  truncated: boolean;
+  scope: string;
 }
 
 export interface AppConfig {

@@ -1,0 +1,6 @@
+{"data":{"viewer":{"repositories":{"pageInfo":{"hasNextPage":true,"endCursor":"Y3Vyc29yOnYyOpK0MjAyNi0wMS0wMVQwMDowMDowMFrOAAAAAA=="},"nodes":[
+{"id":"R_kgDOAAAAAA","nameWithOwner":"acme-data/pipelines","name":"pipelines","owner":{"login":"acme-data"},"isPrivate":true,"isFork":false,"isArchived":false,"description":"Data pipelines","pushedAt":"2026-01-03T10:00:00Z","viewerPermission":"ADMIN"},
+{"id":"R_kgDOAAAAAB","nameWithOwner":"jdoe/dotfiles","name":"dotfiles","owner":{"login":"jdoe"},"isPrivate":false,"isFork":true,"isArchived":false,"description":null,"pushedAt":"2026-01-02T10:00:00Z","viewerPermission":"WRITE"},
+{"id":"R_kgDOAAAAAC","nameWithOwner":"other-user/shared","name":"shared","owner":{"login":"other-user"},"isPrivate":true,"isFork":false,"isArchived":true,"description":"","pushedAt":null,"viewerPermission":null},
+null
+]}}}}

@@ -18,7 +18,11 @@ On startup breview checks all of these and prints one line per missing piece.
 
 ## Install
 
-The repository is private, so installation goes through `gh`:
+You do not need Go or Node: every release ships a compiled binary for macOS, Linux and Windows on the
+[Releases page](https://github.com/sabrikaragonen/breview/releases). The repository is private, so you need read
+access to it and an authenticated `gh` (`gh auth login`).
+
+### One command (macOS, Linux)
 
 ```bash
 gh api -H "Accept: application/vnd.github.raw" repos/sabrikaragonen/breview/contents/install.sh | sh
@@ -26,10 +30,47 @@ gh api -H "Accept: application/vnd.github.raw" repos/sabrikaragonen/breview/cont
 
 This downloads the archive for your OS/arch and `checksums.txt` from the latest release, verifies the SHA-256 and
 installs `breview` into `~/.local/bin` (override with `BREVIEW_INSTALL_DIR`; pass a tag as the first argument for a
-specific version). It prints a `PATH` hint if the directory is not on your `PATH`. Windows: download the `.zip` from the
-release page.
+specific version). It prints a `PATH` hint if the directory is not on your `PATH`. Run the same command again to
+update.
 
-From source (Go 1.23+, Node 20+):
+Then:
+
+```bash
+breview --version
+breview                 # opens the pull request browser
+```
+
+### Manual download
+
+Pick the archive for your machine:
+
+| Machine | Archive |
+|---|---|
+| macOS, Apple Silicon | `breview_<version>_darwin_arm64.tar.gz` |
+| macOS, Intel | `breview_<version>_darwin_amd64.tar.gz` |
+| Linux, x86-64 | `breview_<version>_linux_amd64.tar.gz` |
+| Linux, ARM64 | `breview_<version>_linux_arm64.tar.gz` |
+| Windows, x86-64 | `breview_<version>_windows_amd64.zip` |
+
+With `gh` (macOS Apple Silicon shown; change the pattern for other machines):
+
+```bash
+gh release download --repo sabrikaragonen/breview --pattern 'breview_*_darwin_arm64.tar.gz' --pattern checksums.txt
+shasum -a 256 -c checksums.txt --ignore-missing     # Linux: sha256sum -c checksums.txt --ignore-missing
+tar -xzf breview_*_darwin_arm64.tar.gz breview
+mkdir -p ~/.local/bin && mv breview ~/.local/bin/
+```
+
+Or download the archive from the Releases page in a browser, unpack it and move `breview` somewhere on your `PATH`.
+On macOS a binary downloaded with a browser is quarantined; clear that once with
+`xattr -d com.apple.quarantine ~/.local/bin/breview`. On Windows, unzip and run `breview.exe` from a terminal.
+
+If the install command answers `404 Not Found`, your GitHub account has no access to this repository: ask the owner
+to add you as a collaborator.
+
+### From source
+
+Needs Go 1.23+ and Node 20+:
 
 ```bash
 git clone git@github.com:sabrikaragonen/breview.git && cd breview
@@ -126,11 +167,35 @@ All errors are JSON `{"error": "..."}` with a 4xx/5xx status. `repo` must match 
 | Endpoint | Response |
 | --- | --- |
 | `GET /api/config` | `{defaultRepo, local, initial?: {repo, number}, viewer, version}`; `version` is the breview build version; `viewer` is the login of the authenticated GitHub user (`""` if unknown; resolved once in the background, never blocks startup) |
-| `GET /api/prs?repo=&state=open\|merged\|closed\|all&q=&limit=50` | `{repo, prs: PRSummary[]}` via `gh pr list` (limit capped at 200; `repo` defaults to `defaultRepo`) |
+| `GET /api/prs?repo=&state=open\|merged\|closed\|all&q=&limit=50` | `{repo, prs: PRSummary[]}` via `gh pr list` (limit capped at 200; `repo` defaults to `defaultRepo`); every `PRSummary` carries `repo` (`owner/name`) |
+| `GET /api/repos[?refresh=1]` | `{viewer, repos: RepoSummary[], truncated}`: every repository you own, collaborate on or reach through an organisation (`nameWithOwner, owner, name, isPrivate, isFork, isArchived, description, pushedAt, openPRs, viewerPermission`), newest push first. GraphQL `viewer.repositories` by cursor, up to 1000 (`truncated` if more); open-PR counts are fetched in concurrent batches of 25 (selecting them in the paged list roughly doubles its cost). Cached in memory for 5 min, concurrent requests share one fetch. Cold: about 7 s for 220 repos |
+| `GET /api/search/prs?scope=review-requested\|authored\|involved\|all&state=open\|merged\|closed\|all&q=&limit=50[&refresh=1]` | `{prs: PRSummary[], truncated, scope}` (`scope` defaults to `review-requested`, `state` to `open`; limit capped at 200; unknown values 400). GitHub search, newest update first; `closed` excludes merged. See "PR search" below. Cached 30 s per scope+state+q+limit |
 | `GET /api/review?repo=&number=[&refresh=1]` | the review; blocks until computed |
 | `GET /api/status?repo=&number=` | `{state: idle\|running\|done\|error, message, log[]}` live progress of the computation (poll while `/api/review` is pending) |
 | `GET /api/conversation?repo=&number=[&refresh=1]` | `{description, comments, threads, truncated}`: PR description, timeline comments (issue comments and review summaries, bots flagged) and inline review threads, as GitHub-rendered HTML. One GraphQL query via `gh` (cursor-paginated up to 500 per list; `truncated` if more remain or a thread has over 50 comments); cached in memory for 20 s |
 | `GET /api/file?repo=&number=&path=&side=base\|head` | raw file content (`text/plain`) |
+
+### PR search
+
+Queries sent to GitHub (`q` is appended before `sort:`; whitespace collapsed; qualifiers typed by the user are passed on):
+
+| scope | query |
+| --- | --- |
+| `review-requested` | `is:pr review-requested:@me <state> <q> sort:updated-desc` |
+| `authored` | `is:pr author:@me <state> <q> sort:updated-desc` |
+| `involved` | `is:pr involves:@me <state> <q> sort:updated-desc` |
+| `all` | `is:pr <state> archived:false <user:/repo: qualifiers> <q> sort:updated-desc` |
+
+`<state>` is `is:open`, `is:merged`, `is:closed is:unmerged` or nothing. For `all`, the repository list of `/api/repos` supplies
+`user:<owner>` for your own account and the organisations you belong to and `repo:<owner>/<name>` for repositories reached
+only as an outside collaborator (archived repositories are skipped). The query is sent as a GraphQL variable. Search cost
+and limits: GitHub documents 256 characters per query, but the GraphQL search accepted 120 `repo:` qualifiers (3.7k characters)
+and still honoured the last one, so queries are chunked at 30 qualifiers or 1000 characters (including `q`), at most 12
+searches run (4 at a time); qualifiers beyond that (the least recently pushed repositories) are dropped and `truncated` is set.
+Results are merged, de-duplicated, sorted by `updatedAt` and cut to `limit`; `truncated` is also set when a query matched more
+than `limit`. The search itself selects cheap fields; `additions`, `deletions`, `changedFiles` and `reviewDecision` are fetched
+afterwards for the final list only (GitHub times out otherwise). If GitHub still times out on some of those batches after
+retries, the PRs concerned show zeros and the response has `statsIncomplete: true` (omitted otherwise).
 
 ### Writing comments
 
@@ -169,7 +234,7 @@ These endpoints act as the authenticated `gh` user, so any web page open in your
   a CORS preflight, which only the dev origins pass: CORS allows `GET, POST, OPTIONS` and the `Content-Type` and
   `X-Breview` headers for those two origins only.
 
-In local mode `/api/review`, `/api/status` and `/api/file` take no `repo`/`number`, and `/api/prs` and `/api/conversation` return 400.
+In local mode `/api/review`, `/api/status` and `/api/file` take no `repo`/`number`, and `/api/prs`, `/api/repos`, `/api/search/prs` and `/api/conversation` return 400.
 
 ## Layout
 
