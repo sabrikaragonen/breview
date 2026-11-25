@@ -7,6 +7,8 @@ interface Props {
   impacts: readonly ColumnImpact[];
   byId: ReadonlyMap<string, AssetNode>;
   onPick: (nodeId: string, column: string) => void;
+  /** narrow top bar: "N breaking" instead of "N breaking column changes" */
+  short?: boolean;
 }
 
 const nameOf = (byId: ReadonlyMap<string, AssetNode>, id: string): string => byId.get(id)?.name ?? id;
@@ -17,7 +19,7 @@ export function usedBy(i: ColumnImpact, byId: ReadonlyMap<string, AssetNode>): s
 }
 
 /** "N breaking column changes" in the top bar, with the list as a popover. */
-export function BreakingChip({ impacts, byId, onPick }: Props) {
+export function BreakingChip({ impacts, byId, onPick, short = false }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -55,15 +57,15 @@ export function BreakingChip({ impacts, byId, onPick }: Props) {
     <span className="breaking-wrap" ref={ref}>
       {breaking.length > 0 ? (
         <button type="button" className="chip chip-btn chip-breaking" aria-expanded={open} onClick={() => setOpen(!open)} title="Removed, renamed or retyped columns that downstream assets use">
-          {breaking.length} breaking column change{breaking.length === 1 ? "" : "s"}
+          {short ? `${breaking.length} breaking` : `${breaking.length} breaking column change${breaking.length === 1 ? "" : "s"}`}
         </button>
       ) : (
         <button type="button" className="chip chip-btn" aria-expanded={open} onClick={() => setOpen(!open)} title="Removed, renamed or retyped columns. No downstream use was detected, which is not proof that nothing uses them (assets without column lineage cannot be checked)">
-          {others.length} column change{others.length === 1 ? "" : "s"}
+          {short ? `${others.length} col. change${others.length === 1 ? "" : "s"}` : `${others.length} column change${others.length === 1 ? "" : "s"}`}
         </button>
       )}
       {open && (
-        <div className="breaking-pop" role="dialog" aria-label="Column changes">
+        <div className={`breaking-pop${short ? " narrow" : ""}`} role="dialog" aria-label="Column changes">
           {breaking.length > 0 && <h5>Breaking (used downstream)</h5>}
           {breaking.map(item)}
           {others.length > 0 && <h5>No downstream use detected</h5>}

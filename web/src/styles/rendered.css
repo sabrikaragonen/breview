@@ -1,0 +1,36 @@
+/* Rendered-SQL diff: the "Rendered changed" status, the card badge and the panel view. */
+:root {
+  --rendered: #a21caf;
+  --rendered-bg: #fae8ff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --rendered: #e879f9;
+    --rendered-bg: #2e1233;
+  }
+}
+:root[data-theme="dark"] {
+  --rendered: #e879f9;
+  --rendered-bg: #2e1233;
+}
+
+.c-rendered { background: var(--rendered-bg); color: var(--rendered); }
+.tag-rendered { background: var(--rendered-bg); color: var(--rendered); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rendered) 50%, transparent); }
+.tag-rendered-mini { background: transparent; color: var(--rendered); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rendered) 55%, transparent); font-family: var(--font-mono); font-size: 10.5px; padding: 0 5px; }
+.tag-rendered-mini.is-error { color: var(--removed); box-shadow: inset 0 0 0 1px var(--removed); }
+/* a rendered-only card: dotted left edge and a tinted border, so it is not mistaken for Modified by colour alone */
+.asset.st-rendered { border-left-color: var(--rendered); border-left-style: dotted; border-color: color-mix(in srgb, var(--rendered) 45%, var(--border)); }
+
+.rendered-note { background: var(--rendered-bg); border: 1px solid color-mix(in srgb, var(--rendered) 45%, var(--border)); border-radius: var(--r); padding: 8px 10px; margin: 8px 0; font-size: 13px; }
+.rendered-note b { color: var(--rendered); }
+.rendered-note p { margin: 6px 0 4px; }
+.rendered-note ul { margin: 0; }
+.rendered-note li { padding: 1px 0; }
+
+.rendered-diff { display: flex; flex-direction: column; gap: 8px; }
+.rendered-tools { display: flex; justify-content: flex-start; }
+.rendered-err { margin: 6px 0; display: flex; gap: 8px; align-items: flex-start; }
+.rendered-err pre { margin: 0; white-space: pre-wrap; word-break: break-word; flex: 1; min-width: 0; }
+.rendered-side { flex: none; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); width: 34px; padding-top: 2px; }
+.rendered-same { margin: 4px 0; }
+.rendered-foot { margin: 0; }

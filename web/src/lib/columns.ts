@@ -9,6 +9,8 @@ export const COL_LIMIT = 6;
 export const COL_HARD_LIMIT = 40;
 const COL_PAD = 8;
 const COL_MORE_H = 20;
+/** the card's bottom padding grows from 8 to 12 when expanded (badges straddle the bottom edge) */
+const COL_BOTTOM = 4;
 
 export const colKey = (nodeId: string, column: string): string => `${nodeId}\0${column.toLowerCase()}`;
 
@@ -43,7 +45,7 @@ export function cardColumns(cols: readonly ColumnView[], showAll: boolean): Card
 export function columnsExtraHeight(cols: readonly ColumnView[], showAll: boolean): number {
   if (cols.length === 0) return 0;
   const { rows, hasToggle } = cardColumns(cols, showAll);
-  return COL_PAD + rows.length * COL_ROW_H + (hasToggle ? COL_MORE_H : 0);
+  return COL_PAD + COL_BOTTOM + rows.length * COL_ROW_H + (hasToggle ? COL_MORE_H : 0);
 }
 
 export interface CardState {

@@ -1,0 +1,10 @@
+[
+  {
+    "pipeline": "duckdb_relationships_check",
+    "issues": {}
+  },
+  {
+    "pipeline": "duckdb_relationships_check",
+    "issues": {}
+  }
+]

@@ -1,7 +1,10 @@
 import { ReviewCache, refKey } from "./lib/reviewCache";
 import { addComment, addReply, addThread, setResolved } from "./lib/conversationEdit";
 import { mockMarkdown } from "./lib/mockMarkdown";
+import type { ReviewResult, SubmitPayload } from "./types/review";
 import type { AppConfig, Comment, Conversation, PRRef, PRStateFilter, PRSummary, ReposResult, RepoSummary, Review, ReviewStatus, SearchParams, SearchResult, Thread } from "./types";
+import { withMockValidation } from "./fixtures/validation";
+import { withMockFingerprints } from "./lib/mockSince";
 import { createManyRepos, fixtureRepos, inScope, mockRepoPRs } from "./fixtures/repos";
 
 export interface LoadResult {
@@ -15,7 +18,7 @@ export interface ConfigResult {
   mock: boolean;
 }
 
-const params = () => new URLSearchParams(window.location.search);
+export const params = () => new URLSearchParams(window.location.search);
 
 /** Set when /api/config failed in dev and we fell back to fixtures. */
 let fallbackReason: string | null = null;
@@ -50,7 +53,7 @@ export class ApiError extends Error {
 }
 
 /** Backend errors are `{"error": "message"}`; fall back to status text for anything else. */
-async function httpError(res: Response, what: string): Promise<ApiError> {
+export async function httpError(res: Response, what: string): Promise<ApiError> {
   const text = await res.text().catch(() => "");
   try {
     const body: unknown = JSON.parse(text);
@@ -62,16 +65,16 @@ async function httpError(res: Response, what: string): Promise<ApiError> {
   return new ApiError(`${what} failed: ${res.status} ${res.statusText}${tail}`, res.status);
 }
 
-function url(path: string, query: Record<string, string | number | undefined>): string {
+export function url(path: string, query: Record<string, string | number | undefined>): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== "") q.set(k, String(v));
   const s = q.toString();
   return s ? `${path}?${s}` : path;
 }
 
-const refQuery = (ref: PRRef | null) => ({ repo: ref?.repo, number: ref?.number });
+export const refQuery = (ref: PRRef | null) => ({ repo: ref?.repo, number: ref?.number });
 
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
     const t = setTimeout(resolve, ms);
@@ -250,7 +253,7 @@ export async function loadReview(ref: PRRef | null, opts: { signal: AbortSignal;
   if (kind) {
     mockStartedAt = Date.now();
     await sleep(mockDelay(), opts.signal);
-    const review = await loadFixture(kind);
+    const review = withMockFingerprints(await loadFixture(kind));
     // ?mockbump makes every load report a new head commit, to exercise "Updated to latest commit"
     if (params().has("mockbump")) review.pr = { ...review.pr, headSha: `${review.pr.headSha.slice(0, -4)}${String(++mockLoads).padStart(4, "0")}` };
     if (ref) {
@@ -299,8 +302,9 @@ async function loadFixture(kind: string): Promise<Review> {
   const mod = await import("./fixtures/review.json");
   // ?mock=manyfiles adds 300 changed files outside the assets, for the file lane's scale behaviour
   const { withManyFiles, withMockFiles } = await import("./fixtures/files");
+  const { withMockRendered } = await import("./fixtures/rendered");
   const { withMockColumns } = await import("./fixtures/columns");
-  const review = withMockColumns((kind === "manyfiles" ? withManyFiles : withMockFiles)(structuredClone(mod.default) as Review));
+  const review = withMockColumns(withMockRendered(withMockValidation((kind === "manyfiles" ? withManyFiles : withMockFiles)(structuredClone(mod.default) as Review), params().get("mockvalidation"))));
   if (kind === "empty") {
     // a PR that only touches non-asset files
     return {
@@ -344,7 +348,9 @@ export async function fetchConversation(ref: PRRef, opts: { signal: AbortSignal;
     if (params().get("mockconv") === "error") throw new Error("GitHub GraphQL request failed: 502 Bad Gateway (mock)");
     const mod = await import("./fixtures/conversation.json");
     // what the mock "wrote" is replayed on every load, so a background revalidation does not lose it
-    return (mockEdits.get(refKey(ref)) ?? []).reduce((c, edit) => edit(c), freshen(structuredClone(mod.default) as Conversation));
+    // ?mockwrite=ownpr: the viewer wrote this PR, so approving and requesting changes are not allowed
+    const base: Conversation = { ...freshen(structuredClone(mod.default) as Conversation), viewerDidAuthor: params().get("mockwrite") === "ownpr" };
+    return (mockEdits.get(refKey(ref)) ?? []).reduce<Conversation>((c, edit) => edit(c), base);
   }
   const res = await fetch(url("/api/conversation", { ...refQuery(ref), refresh: opts.refresh ? 1 : undefined }), { signal: opts.signal });
   if (!res.ok) throw await httpError(res, "GET /api/conversation");
@@ -415,6 +421,47 @@ export function postResolve(ref: PRRef, threadId: string, resolved: boolean): Pr
   return postJSON<{ id: string; isResolved: boolean }>("/api/threads/resolve", { ...ref, threadId, resolved });
 }
 
+/** Submits a review: a verdict, an optional summary and all the inline comments in one go. */
+export function submitReview(ref: PRRef, p: SubmitPayload): Promise<ReviewResult> {
+  if (mockKind()) {
+    const first = p.comments[0];
+    if (params().get("mockwrite") === "ownpr" && p.event !== "COMMENT") {
+      return sleep(400).then(() => {
+        throw new ApiError("GitHub does not let you approve or request changes on your own pull request; submit it as a comment instead", 422);
+      });
+    }
+    return mockWrite(
+      ref,
+      "review",
+      (): ReviewResult => {
+        const state = p.event === "APPROVE" ? "APPROVED" : p.event === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" : "COMMENTED";
+        return {
+          url: `https://github.com/${ref.repo}/pull/${ref.number}#pullrequestreview-${9000 + ++mockSeq}`,
+          state,
+          threads: p.comments.map((c) => ({
+            id: `MOCK_RT_${++mockSeq}`,
+            path: c.path,
+            line: c.line,
+            startLine: c.startLine ?? null,
+            side: c.side,
+            isResolved: false,
+            isOutdated: false,
+            diffHunk: "",
+            comments: [mockComment(ref, "inline", c.body)],
+          })),
+        };
+      },
+      (res) => (r) => {
+        const withThreads = res.threads.reduce(addThread, r);
+        const summary = p.body ? [{ ...mockComment(ref, "comment", p.body), kind: "review" as const, reviewState: res.state, url: res.url }] : [];
+        return { ...withThreads, comments: [...withThreads.comments, ...summary], viewerLatestReview: { state: res.state, submittedAt: new Date().toISOString(), url: res.url } };
+      },
+      first ? `Line ${first.line} of ${first.path} is not part of the pull request's diff, so GitHub cannot attach a comment to it.` : "",
+    );
+  }
+  return postJSON<ReviewResult>("/api/review/submit", { ...ref, ...p });
+}
+
 // ---- mock writes (`?mock`): held in memory, never sent anywhere ----
 
 export const MOCK_VIEWER = "mock-viewer";
@@ -438,14 +485,15 @@ function mockComment(ref: PRRef, kind: Comment["kind"], body: string): Comment {
 
 /**
  * Simulates a write after ~400 ms and remembers its effect for later conversation loads. `?mockwrite=fail|pending|notindiff`
- * forces a 500, 409 (pending review) or 422 (line not in the diff; only new threads can hit that) instead.
+ * forces a 500, 409 (pending review) or 422 (line not in the diff; only new threads and reviews with comments can hit that) instead.
+ * `ownpr` makes the viewer the PR's author (approving or requesting changes then fails with 422).
  */
-async function mockWrite<T>(ref: PRRef, kind: "comment" | "thread" | "reply" | "resolve", make: () => T, edit: (result: T) => (c: Conversation) => Conversation, notInDiff = ""): Promise<T> {
+async function mockWrite<T>(ref: PRRef, _kind: "comment" | "thread" | "reply" | "resolve" | "review", make: () => T, edit: (result: T) => (c: Conversation) => Conversation, notInDiff = ""): Promise<T> {
   await sleep(400);
   const mode = params().get("mockwrite");
   if (mode === "fail") throw new ApiError("GitHub request failed: 500 Internal Server Error (mock)", 500);
   if (mode === "pending") throw new ApiError("You have a pending review on this pull request. Submit or discard it on GitHub, then comment again.", 409);
-  if (mode === "notindiff" && kind === "thread") throw new ApiError(notInDiff, 422);
+  if (mode === "notindiff" && notInDiff) throw new ApiError(notInDiff, 422);
   const result = make();
   const key = refKey(ref);
   mockEdits.set(key, [...(mockEdits.get(key) ?? []), edit(result)]);

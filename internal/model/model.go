@@ -30,11 +30,15 @@ type AssetCounts struct {
 	Removed  int `json:"removed"`
 	Modified int `json:"modified"`
 	Impacted int `json:"impacted"`
+	// RenderedOnly counts unchanged-source assets whose rendered query changed.
+	RenderedOnly int `json:"renderedOnly"`
 }
 
 type Summary struct {
 	Assets       AssetCounts `json:"assets"`
 	FilesChanged int         `json:"filesChanged"`
+	// Validation totals (additive; omitted when validation did not run).
+	Validation *ValidationSummary `json:"validation,omitempty"`
 }
 
 type Review struct {
@@ -47,6 +51,8 @@ type Review struct {
 	// Column-level review (additive, see columns.go).
 	ColumnImpacts []ColumnImpact     `json:"columnImpacts,omitempty"`
 	ColumnLineage *ColumnLineageInfo `json:"columnLineage,omitempty"`
+	// Validation is the `bruin validate` result (additive; omitted when it did not run).
+	Validation *Validation `json:"validation,omitempty"`
 }
 
 type ParseErrors struct {
@@ -83,6 +89,17 @@ type Node struct {
 	ImpactLevel             string       `json:"impactLevel,omitempty"`
 	DocIssues               []DocIssue   `json:"docIssues,omitempty"`
 	PreExistingUndocumented int          `json:"preExistingUndocumented,omitempty"`
+	// Rendered is the rendered-SQL diff (additive; see Rendered).
+	Rendered *Rendered `json:"rendered,omitempty"`
+	// RenderedOnly marks an asset whose file did not change but whose
+	// rendered query did. Its Status stays "unchanged".
+	RenderedOnly bool `json:"renderedOnly,omitempty"`
+	// Issues are the validation counts of this asset (additive).
+	Issues *NodeIssues `json:"issues,omitempty"`
+	// Fingerprint identifies what a reviewer reviews for this node; see
+	// internal/review/fingerprint.go. Empty for external and unaffected nodes
+	// (and in reviews cached before it existed).
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 type AssetInfo struct {
@@ -155,6 +172,12 @@ type FileDiff struct {
 	// Sections splits the patch of an asset file with an embedded @bruin
 	// definition block into code and definition parts. Omitted otherwise.
 	Sections []DiffSection `json:"sections,omitempty"`
+	// Fingerprint is a short hash of the content of the change, stable across
+	// PR head commits that do not touch it (additive; see internal/review/fingerprint.go).
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// BlobIDs is the `index a..b` line of a binary file (which has no patch);
+	// input to its fingerprint, never serialised.
+	BlobIDs string `json:"-"`
 }
 
 // DiffSection is the part of a FileDiff that touches either the embedded

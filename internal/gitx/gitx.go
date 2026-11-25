@@ -240,6 +240,12 @@ func splitPatch(p string) []string {
 func fillPatch(f *model.FileDiff, patch string) {
 	if strings.Contains(patch, "\nBinary files ") || strings.Contains(patch, "\nGIT binary patch") {
 		f.Binary = true
+		for _, line := range strings.Split(patch, "\n") {
+			if strings.HasPrefix(line, "index ") {
+				f.BlobIDs = strings.TrimPrefix(line, "index ")
+				break
+			}
+		}
 		return
 	}
 	f.Patch = patch

@@ -114,7 +114,7 @@ func (b *builder) applyColumns(in Input, cps []columnPair) []model.ColumnImpact 
 	var impacts []model.ColumnImpact
 	for _, cp := range cps {
 		n, cn := b.nodes[cp.nodeID], g.nodes[cp.nodeID]
-		views := diffSides(cn.base, cn.head)
+		views := diffColumnSides(cn.base, cn.head)
 		if len(views) > 0 {
 			n.Columns = views
 		}

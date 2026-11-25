@@ -171,7 +171,7 @@ export function ColumnSection({ node }: { node: AssetNode }) {
                 const isActive = active?.nodeId === node.id && active.column.toLowerCase() === c.name.toLowerCase();
                 const sev = docByCol.get(c.name.toLowerCase());
                 return (
-                  <tr key={`${c.status}:${c.name}`} className={`crow${isActive ? " is-active" : ""}${breaking?.has(c.name.toLowerCase()) ? " is-breaking" : ""}`} onClick={() => onActive(isActive ? null : { nodeId: node.id, column: c.name })} data-testid={`panelcol-${c.name}`}>
+                  <tr key={`${c.status}:${c.name}`} className={`ccrow${isActive ? " is-active" : ""}${breaking?.has(c.name.toLowerCase()) ? " is-breaking" : ""}`} onClick={() => onActive(isActive ? null : { nodeId: node.id, column: c.name })} data-testid={`panelcol-${c.name}`}>
                     <td>
                       {label && <span className={`tag ${cls}`}>{label}</span>}
                       {c.changes?.map((ch) => (

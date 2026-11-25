@@ -1,0 +1,23 @@
+[
+  {
+    "pipeline": "demo",
+    "issues": {
+      "ds.b": [
+        {
+          "asset": "ds.b",
+          "description": "Dependency 'ds.nothere' does not exist",
+          "context": [],
+          "severity": "critical"
+        },
+        {
+          "asset": "ds.b",
+          "description": "There are some tables that are referenced in the query but not included in the 'depends' list.",
+          "context": [
+            "ds.a"
+          ],
+          "severity": "warning"
+        }
+      ]
+    }
+  }
+]

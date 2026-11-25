@@ -26,9 +26,13 @@ export function useColumnReview(review: Review, byId: ReadonlyMap<string, AssetN
   const hasDocs = useMemo(() => review.nodes.some((n) => (n.docIssues?.length ?? 0) > 0), [review]);
   const enabled = hasColumns || impacts.length > 0;
 
-  /** "Breaking only" replaces the scope by the assets involved in a breaking column change. */
+  /** "Breaking only" replaces the scope by the assets involved in a breaking column change; when "Only with issues" is on too, the two intersect. */
   const filterVisible = useCallback(
-    (visible: Set<string>): Set<string> => (breakingOnly && index.breakingNodes.size > 0 ? new Set([...index.breakingNodes].filter((id) => byId.has(id))) : visible),
+    (visible: ReadonlySet<string>, intersect: boolean): ReadonlySet<string> => {
+      if (!breakingOnly || index.breakingNodes.size === 0) return visible;
+      const ids = [...index.breakingNodes].filter((id) => byId.has(id));
+      return new Set(intersect ? ids.filter((id) => visible.has(id)) : ids);
+    },
     [breakingOnly, index, byId],
   );
 

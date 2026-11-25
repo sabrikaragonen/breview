@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/sabrikaragonen/breview/internal/gitx"
 	"github.com/sabrikaragonen/breview/internal/model"
 )
 
@@ -28,6 +29,9 @@ type FileReader func(ctx context.Context, sha, path string) (string, error)
 type Entry struct {
 	Review model.Review
 	Read   FileReader
+	// Git is the local clone behind the review (read-only use: interdiff and
+	// commit listings). Nil when the entry has none, e.g. in tests.
+	Git *gitx.Repo
 }
 
 // ComputeFunc computes the review for key, reporting progress through logf.

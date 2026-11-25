@@ -36,7 +36,7 @@ func capturedReview(t *testing.T) model.Review {
 	})
 }
 
-func node(rev model.Review, name string) model.Node {
+func colNodeOf(rev model.Review, name string) model.Node {
 	for _, n := range rev.Nodes {
 		if n.Name == name {
 			return n
@@ -57,7 +57,7 @@ func TestCapturedLineageColumnDiff(t *testing.T) {
 	rev := capturedReview(t)
 	require.NotNil(t, rev.ColumnLineage)
 	assert.True(t, rev.ColumnLineage.Available)
-	src := node(rev, "raw.src")
+	src := colNodeOf(rev, "raw.src")
 	assert.Equal(t, "known", src.ColumnLineage)
 	assert.Equal(t, map[string]string{
 		"id": "modified", "amount": "removed", "status": "removed", "extra": "unchanged",
@@ -112,7 +112,7 @@ func TestCapturedLineageImpacts(t *testing.T) {
 	assert.Equal(t, "varchar", byCol["id"].After)
 	assert.Contains(t, affectedMap(byCol["id"]), "mart.deep")
 
-	deep := node(rev, "mart.deep")
+	deep := colNodeOf(rev, "mart.deep")
 	assert.Equal(t, model.ImpactColumn, deep.ImpactLevel)
 	require.NotNil(t, deep.Breaking)
 	assert.NotEmpty(t, deep.Breaking.Reasons)
@@ -135,11 +135,11 @@ func TestNoColumnUseDetectedAndUnknown(t *testing.T) {
 		Base: result(base), Head: result(head), ColBase: result(cb), ColHead: result(ch),
 		Files: []model.FileDiff{{Path: "p/assets/raw.src.sql", Status: "modified"}},
 	})
-	assert.Equal(t, model.ImpactUnknown, node(rev, "mart.jinja").ImpactLevel)
+	assert.Equal(t, model.ImpactUnknown, colNodeOf(rev, "mart.jinja").ImpactLevel)
 	for _, imp := range rev.ColumnImpacts {
 		assert.Contains(t, imp.Unverified, "p::mart.jinja")
 	}
-	assert.Equal(t, model.ImpactColumn, node(rev, "mart.star").ImpactLevel)
+	assert.Equal(t, model.ImpactColumn, colNodeOf(rev, "mart.star").ImpactLevel)
 }
 
 func TestLineageUnavailableDegradesToDeclared(t *testing.T) {
@@ -150,7 +150,7 @@ func TestLineageUnavailableDegradesToDeclared(t *testing.T) {
 	})
 	assert.False(t, rev.ColumnLineage.Available)
 	assert.Equal(t, "bruin too old", rev.ColumnLineage.Reason)
-	src := node(rev, "raw.src")
+	src := colNodeOf(rev, "raw.src")
 	assert.Equal(t, "unknown", src.ColumnLineage)
 	// Only declared columns are compared; `extra` (lineage-only) does not appear.
 	assert.Equal(t, map[string]string{"id": "modified", "amount": "removed", "status": "removed", "state": "added", "fresh": "added"}, colStatuses(src))
@@ -159,8 +159,8 @@ func TestLineageUnavailableDegradesToDeclared(t *testing.T) {
 		assert.Empty(t, imp.Affected, "no lineage, no downstream usage claims")
 		assert.Contains(t, imp.Unverified, "p::mart.deep")
 	}
-	assert.Equal(t, model.ImpactUnknown, node(rev, "mart.deep").ImpactLevel)
-	assert.Nil(t, node(rev, "mart.deep").Breaking)
+	assert.Equal(t, model.ImpactUnknown, colNodeOf(rev, "mart.deep").ImpactLevel)
+	assert.Nil(t, colNodeOf(rev, "mart.deep").Breaking)
 }
 
 func TestDuckDBLineageFixtureDecodes(t *testing.T) {
@@ -233,7 +233,7 @@ func TestDiffSides(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got := map[string]string{}
-			for _, v := range diffSides(c.base, c.head) {
+			for _, v := range diffColumnSides(c.base, c.head) {
 				got[v.Name] = v.Status
 			}
 			assert.Equal(t, c.want, got)
@@ -316,4 +316,49 @@ func TestDirectUsageWithoutOutputColumn(t *testing.T) {
 	got := g.affected("a", "status")
 	require.Len(t, got, 1)
 	assert.Equal(t, model.ColumnAffected{NodeID: "b", Columns: []string{}, Direct: true}, got[0])
+}
+
+func fingerprintOf(rev model.Review, name string) string { return colNodeOf(rev, name).Fingerprint }
+
+// An impacted asset that nothing in the PR touches becomes "breaking" when an
+// upstream column disappears: its fingerprint must change, so it reads as updated.
+func TestImpactedNodeFingerprintChangesWhenItBecomesBreaking(t *testing.T) {
+	// same source SQL on both sides: raw.src keeps `amount`, consumers are untouched
+	base, head := loadPipeline(t, "base.plain.json"), loadPipeline(t, "base.plain.json")
+	cb, ch := loadPipeline(t, "base.col.json"), loadPipeline(t, "base.col.json")
+	// the "before" review: raw.src changed (a description), nothing removed
+	for i := range head.Assets {
+		if head.Assets[i].Name == "raw.src" {
+			head.Assets[i].Description = "touched"
+			head.Assets[i].Raw["description"] = "touched"
+		}
+	}
+	files := []model.FileDiff{{Path: "p/assets/raw.src.sql", Status: "modified", Patch: "@@\n-a\n+b\n"}}
+	r1 := Compute(Input{Base: result(base), Head: result(head), ColBase: result(cb), ColHead: result(ch), Files: files})
+	// the "after" review: the real head, where raw.src lost `amount`
+	r2 := capturedReview(t)
+	for _, name := range []string{"mart.deep", "mart.star"} {
+		colNodeOf(r1, name) // exists
+		if colNodeOf(r1, name).Breaking != nil {
+			t.Fatalf("%s must not be breaking before", name)
+		}
+		if colNodeOf(r2, name).Breaking == nil {
+			t.Fatalf("%s must be breaking after", name)
+		}
+		if fingerprintOf(r1, name) == "" || fingerprintOf(r1, name) == fingerprintOf(r2, name) {
+			t.Errorf("%s: fingerprint unchanged though it became breaking", name)
+		}
+	}
+	// and it is deterministic
+	if fingerprintOf(capturedReview(t), "mart.deep") != fingerprintOf(r2, "mart.deep") {
+		t.Error("fingerprint is not deterministic")
+	}
+}
+
+func TestFingerprintUnchangedWithoutColumnData(t *testing.T) {
+	rev := model.Review{}
+	n := &model.Node{ID: "x"}
+	if parts := columnFingerprintParts(&rev, n); parts != nil {
+		t.Errorf("no column data must add nothing, got %v", parts)
+	}
 }

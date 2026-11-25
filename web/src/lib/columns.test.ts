@@ -26,13 +26,13 @@ describe("card height", () => {
   });
   it("grows by the listed rows plus the expander, and show-all grows it further", () => {
     const collapsedList = cardHeight(node("n", many), state({ global: true }), 72);
-    expect(collapsedList).toBe(72 + 8 + COL_LIMIT * COL_ROW_H + 20);
+    expect(collapsedList).toBe(72 + 12 + COL_LIMIT * COL_ROW_H + 20);
     const all = cardHeight(node("n", many), state({ global: true, showAll: new Set(["n"]) }), 72);
-    expect(all).toBe(72 + 8 + 10 * COL_ROW_H + 20);
+    expect(all).toBe(72 + 12 + 10 * COL_ROW_H + 20);
     expect(all).toBeGreaterThan(collapsedList);
   });
   it("has no expander row for a short list", () => {
-    expect(columnsExtraHeight([col("a"), col("b")], false)).toBe(8 + 2 * COL_ROW_H);
+    expect(columnsExtraHeight([col("a"), col("b")], false)).toBe(12 + 2 * COL_ROW_H);
   });
   it("per-card override wins over the global toggle in both directions", () => {
     const n = node("n", many);

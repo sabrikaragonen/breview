@@ -131,10 +131,10 @@ func sameStrings(a, b []string) bool {
 	return true
 }
 
-// diffSides compares the two sides and returns the column views, head columns
+// diffColumnSides compares the two sides and returns the column views, head columns
 // first (in their order), then removed ones. base or head nil means the asset
 // was added or removed.
-func diffSides(base, head *colSide) []model.ColumnView {
+func diffColumnSides(base, head *colSide) []model.ColumnView {
 	if base != nil && head != nil && base.known != head.known {
 		// Lineage exists on one side only: lineage-only columns are not
 		// comparable, so compare what both sides declare.

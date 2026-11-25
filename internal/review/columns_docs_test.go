@@ -26,7 +26,7 @@ func docFixture(status model.Status, baseCols, headCols []*colRec) (*builder, *c
 		cn.base = side(true, baseCols...)
 	}
 	g.nodes["p::mart"] = cn
-	mart.Columns = diffSides(cn.base, cn.head)
+	mart.Columns = diffColumnSides(cn.base, cn.head)
 	return b, g, mart
 }
 

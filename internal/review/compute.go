@@ -45,6 +45,7 @@ func Compute(in Input) model.Review {
 		files: map[string]model.FileDiff{}, used: map[string]bool{},
 		nodes: map[string]*model.Node{}, names: map[string][]string{}, edges: map[string]*model.Edge{},
 	}
+	in.Files = withFingerprints(in.Files)
 	for _, f := range in.Files {
 		b.files[f.Path] = f
 		if f.OldPath != "" {
@@ -128,6 +129,7 @@ func Compute(in Input) model.Review {
 			review.OtherFiles = append(review.OtherFiles, f)
 		}
 	}
+	assignNodeFingerprints(&review)
 	return review
 }
 
