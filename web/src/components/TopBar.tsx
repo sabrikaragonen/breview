@@ -62,6 +62,11 @@ export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesC
           <span className="chip c-added">{a.added} added</span>
           <span className="chip c-modified">{a.modified} modified</span>
           <span className="chip c-removed">{a.removed} removed</span>
+          {(a.renderedOnly ?? 0) > 0 && (
+            <span className="chip c-rendered" title="Assets whose file did not change but whose rendered SQL did">
+              ƒ {a.renderedOnly} rendered only
+            </span>
+          )}
           <span className="chip c-impacted">{a.impacted} impacted</span>
           <span className="chip">{summary.filesChanged} files</span>
           {otherFiles > 0 && (

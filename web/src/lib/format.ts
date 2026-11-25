@@ -15,21 +15,23 @@ export function formatValue(v: unknown): string {
   return JSON.stringify(v);
 }
 
-export const STATUS_LABEL: Record<Status | "impacted" | "external", string> = {
+export const STATUS_LABEL: Record<Status | "impacted" | "external" | "rendered", string> = {
   added: "Added",
   removed: "Removed",
   modified: "Modified",
   unchanged: "Unchanged",
   impacted: "Impacted",
+  rendered: "Rendered changed",
   external: "External",
 };
 
-export const STATUS_ICON: Record<Status | "impacted" | "external", string> = {
+export const STATUS_ICON: Record<Status | "impacted" | "external" | "rendered", string> = {
   added: "+",
   removed: "−",
   modified: "~",
   unchanged: "",
   impacted: "↓",
+  rendered: "ƒ",
   external: "↗",
 };
 

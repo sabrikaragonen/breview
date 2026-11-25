@@ -13,7 +13,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { AssetNode, Edge, Pipeline } from "../types";
-import { ancestors, descendants, type Adjacency } from "../lib/graph";
+import { ancestors, descendants, isChanged, type Adjacency } from "../lib/graph";
 import { panTarget } from "../lib/viewport";
 import { layoutGraph, NODE_H, NODE_W } from "../lib/layout";
 import { FILE_H, FILE_W, LANE_FOCUS_ID, layoutCanvas, type FileSpecs } from "../lib/fileLayout";
@@ -58,6 +58,7 @@ const MINIMAP_COLOR: Record<string, string> = {
   removed: "var(--removed)",
   modified: "var(--modified)",
   impacted: "var(--impacted)",
+  rendered: "var(--rendered)",
   unchanged: "var(--minimap-neutral)",
   external: "var(--minimap-neutral)",
 };
@@ -91,7 +92,7 @@ export function Graph(props: Props) {
     const pipeById = new Map(pipelines.map((p) => [p.id, p]));
     for (const g of layout.groups) {
       const p = pipeById.get(g.id);
-      const changed = visibleNodes.filter((n) => n.pipelineId === g.id && n.status !== "unchanged").length;
+      const changed = visibleNodes.filter((n) => n.pipelineId === g.id && isChanged(n)).length;
       const def = fileSpecs.groups.find((x) => x.pipelineId === g.id)?.hasDefinition ? classified.definitions.get(g.id) : undefined;
       const gn: GroupFlowNode = {
         id: `pipeline:${g.id}`,

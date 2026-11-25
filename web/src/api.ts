@@ -299,7 +299,8 @@ async function loadFixture(kind: string): Promise<Review> {
   const mod = await import("./fixtures/review.json");
   // ?mock=manyfiles adds 300 changed files outside the assets, for the file lane's scale behaviour
   const { withManyFiles, withMockFiles } = await import("./fixtures/files");
-  const review = (kind === "manyfiles" ? withManyFiles : withMockFiles)(structuredClone(mod.default) as Review);
+  const { withMockRendered } = await import("./fixtures/rendered");
+  const review = withMockRendered((kind === "manyfiles" ? withManyFiles : withMockFiles)(structuredClone(mod.default) as Review));
   if (kind === "empty") {
     // a PR that only touches non-asset files
     return {

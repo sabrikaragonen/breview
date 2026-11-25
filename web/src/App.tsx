@@ -503,6 +503,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
                 upstream={upstream}
                 downstream={downstream}
                 changedAncestors={whyAncestors}
+                fileIds={classified.byId}
                 threads={nodeThreads.get(selected.id) ?? []}
                 viewed={viewed.has(selected.id)}
                 onToggleViewed={() => toggle(selected.id)}

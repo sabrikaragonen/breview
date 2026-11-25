@@ -160,6 +160,42 @@ base file. A section is only present if it has added/removed lines, and the sect
 `patch` of the file itself is unchanged. For new/deleted files the headers are kept, so a single section is not a
 self-consistent file creation/deletion.
 
+### Rendered SQL diffs
+
+Bruin SQL assets use Jinja, so a PR can change the query an asset runs without touching the asset file (a macro, a
+pipeline variable, `pipeline.yml`). breview renders SQL assets on both sides with `bruin render` (no credentials, no
+network; same binary as parsing, see `BREVIEW_BRUIN_PATH`) and diffs the result. It is computed while the review is
+built, in the same sparse checkouts, and stored in the review cache.
+
+- **Dates** are fixed on both sides (`--start-date "2024-01-01 00:00:00" --end-date "2024-01-01 23:59:59.999999"`), so
+  `{{ start_date }}`-style output never differs between sides. Full refresh is off. Random temp-table names in
+  materialization statements are normalised.
+- **Two views**: the user's query with Jinja applied (`--raw-query`) and the final statement including the
+  materialization wrapper (MERGE, CREATE TABLE ...).
+- **What is rendered**: added, removed and modified SQL assets (type `<platform>.sql`) always. An asset whose source did
+  not change is rendered only when its pipeline has a changed file that is not an asset file and can affect rendering:
+  the pipeline definition (`pipeline.yml`), anything under a `macros/` directory of the pipeline, `.bruin.yml` or
+  `glossary.yml` in the pipeline directory or a parent, and `.sql` / `.jinja` / `.j2` / `.jinja2` / `.tpl` files in
+  the pipeline directory (include candidates). Only pipelines touched by the PR are parsed, so only those are rendered.
+  Python, ingestr and sensor assets are `skipped`.
+- **Never fails the review**: a render error is recorded per side; a 20 s timeout per render, 20 s for the whole phase,
+  8 concurrent processes. When more than 40 unchanged assets need rendering, only their query (not the final
+  statement) is rendered.
+- **Cost**: one `bruin render` process per asset, side and view (about 17 ms wall each at 8 workers; bruin has no
+  whole-pipeline render). Measured at +0.04 to +0.08 s on small PRs, so it is eager (no lazy endpoint).
+
+`Node.rendered` (optional) is `{status: "changed" | "same" | "error" | "skipped", patch?, additions?, deletions?,
+statement?: {status, patch?, additions?, deletions?}, error?: {base?, head?}, sourceChanged, causes?, note?, startDate?,
+endDate?}`; `patch` is a unified diff base to head of the rendered query with the asset path in the header. Nodes with
+nothing to show (source unchanged and identical rendering, or failing identically on both sides) have no `rendered`.
+
+A node whose source is unchanged but whose rendered query changed (or that now fails to render, or stopped failing)
+has `renderedOnly: true`. Its `status` stays `unchanged`; `summary.assets.renderedOnly` counts them. They count as
+changed everywhere changed assets are used: they seed `impacted` (their downstream is impacted), are not themselves
+counted or shown as impacted, are visible in the "Changed only" and "Changed + neighbours" scopes, are stepped through
+with `j`/`k` in lineage order, and count towards review progress. `rendered.causes` lists the changed non-asset files
+that explain them.
+
 ## HTTP API
 
 All errors are JSON `{"error": "..."}` with a 4xx/5xx status. `repo` must match `owner/repo`.

@@ -4,6 +4,7 @@ import type { AssetNode as AssetNodeModel } from "../types";
 import { middleTruncate, STATUS_ICON, STATUS_LABEL } from "../lib/format";
 import type { ChangedFile } from "../lib/files";
 import { FileIcon } from "./icons";
+import { causeHint, renderedBadge } from "../lib/rendered";
 
 export interface AssetNodeData extends Record<string, unknown> {
   asset: AssetNodeModel;
@@ -35,6 +36,7 @@ export type GroupFlowNode = Node<PipelineGroupData, "pipelineGroup">;
 export function visualKind(n: AssetNodeModel): keyof typeof STATUS_LABEL {
   if (n.external) return "external";
   if (n.status !== "unchanged") return n.status;
+  if (n.renderedOnly) return "rendered";
   return n.impacted ? "impacted" : "unchanged";
 }
 
@@ -93,6 +95,9 @@ function AssetNodeView({ data, selected }: NodeProps<AssetFlowNode>) {
   const kind = visualKind(n);
   const { adds, dels } = nodeDelta(n);
   const hints = changeHints(n);
+  const badge = renderedBadge(n, { adds, dels });
+  const cause = kind === "rendered" ? causeHint(n) : null;
+  if (cause) hints.unshift(cause);
   return (
     <div className={`asset st-${kind}${selected ? " is-selected" : ""}${dim ? " is-dim" : ""}`} title={n.name}>
       <Handle type="target" position={Position.Left} className="rf-handle" isConnectable={false} />
@@ -108,6 +113,11 @@ function AssetNodeView({ data, selected }: NodeProps<AssetFlowNode>) {
         {n.status === "modified" && (adds > 0 || dels > 0) && (
           <span className="delta">
             <span className="plus">+{adds}</span> <span className="minus">−{dels}</span>
+          </span>
+        )}
+        {badge && (
+          <span className={`tag tag-rendered-mini${badge.tone === "error" ? " is-error" : ""}`} title={badge.title}>
+            {badge.text}
           </span>
         )}
         {hints.length > 0 && <span className="hints">{hints.slice(0, 3).join(" · ")}</span>}

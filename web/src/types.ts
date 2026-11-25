@@ -1,3 +1,5 @@
+import type { Rendered } from "./types/rendered";
+
 export type Status = "added" | "removed" | "modified" | "unchanged";
 
 export interface PRInfo {
@@ -16,7 +18,7 @@ export interface PRInfo {
 }
 
 export interface Summary {
-  assets: { added: number; removed: number; modified: number; impacted: number };
+  assets: { added: number; removed: number; modified: number; impacted: number; renderedOnly?: number };
   filesChanged: number;
 }
 
@@ -96,6 +98,10 @@ export interface AssetNode {
   changes?: AssetChanges;
   before?: AssetInfo;
   after?: AssetInfo;
+  /** rendered-SQL diff; absent for older cached reviews and for assets that needed no rendering */
+  rendered?: Rendered;
+  /** the asset file did not change (status stays "unchanged") but its rendered query did */
+  renderedOnly?: boolean;
 }
 
 export interface Edge {

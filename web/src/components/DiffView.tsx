@@ -149,7 +149,7 @@ function insertComposerRow(row: HTMLTableRowElement): { host: HTMLElement; remov
 }
 
 /** The rendered unified diff of one patch (a whole file or one section), with the large-diff guard. */
-function PatchBody({ patch, fullPatch, path, lang, format, changed, binary = false }: { patch: string; fullPatch?: string; path: string; lang: string; format: DiffFormat; changed: number; binary?: boolean }) {
+export function PatchBody({ patch, fullPatch, path, lang, format, changed, binary = false }: { patch: string; fullPatch?: string; path: string; lang: string; format: DiffFormat; changed: number; binary?: boolean }) {
   const [force, setForce] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const tooBig = patch.split("\n").length > MAX_LINES_AUTO && !force;

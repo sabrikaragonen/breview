@@ -30,6 +30,8 @@ type AssetCounts struct {
 	Removed  int `json:"removed"`
 	Modified int `json:"modified"`
 	Impacted int `json:"impacted"`
+	// RenderedOnly counts unchanged-source assets whose rendered query changed.
+	RenderedOnly int `json:"renderedOnly"`
 }
 
 type Summary struct {
@@ -73,6 +75,11 @@ type Node struct {
 	Changes    *AssetChanges `json:"changes,omitempty"`
 	Before     *AssetInfo    `json:"before,omitempty"`
 	After      *AssetInfo    `json:"after,omitempty"`
+	// Rendered is the rendered-SQL diff (additive; see Rendered).
+	Rendered *Rendered `json:"rendered,omitempty"`
+	// RenderedOnly marks an asset whose file did not change but whose
+	// rendered query did. Its Status stays "unchanged".
+	RenderedOnly bool `json:"renderedOnly,omitempty"`
 }
 
 type AssetInfo struct {

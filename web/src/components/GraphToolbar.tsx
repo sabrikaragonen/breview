@@ -45,7 +45,7 @@ export function GraphToolbar(p: Props) {
       .filter((n) => n.name.toLowerCase().includes(s))
       .sort((a, b) => Number(b.name.toLowerCase().startsWith(s)) - Number(a.name.toLowerCase().startsWith(s)) || a.name.localeCompare(b.name))
       .slice(0, 8)
-      .map((n) => ({ id: n.id, label: n.name, tag: n.external ? "external" : n.status === "unchanged" && n.impacted ? "impacted" : n.status, file: false }));
+      .map((n) => ({ id: n.id, label: n.name, tag: n.external ? "external" : n.status === "unchanged" && n.renderedOnly ? "rendered" : n.status === "unchanged" && n.impacted ? "impacted" : n.status, file: false }));
     const files: Hit[] = searchFiles(p.files, q, 8).map((f) => ({ id: f.id, label: f.path, tag: f.file.status === "renamed" ? "modified" : f.file.status, file: true }));
     // keep room for both kinds
     return [...assets.slice(0, files.length > 0 ? 5 : 8), ...files.slice(0, assets.length > 0 ? 3 : 8)];

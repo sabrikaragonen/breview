@@ -62,6 +62,7 @@ func Run(ctx context.Context, repo gitx.Repo, pr model.PR, logf func(string, ...
 		len(files), len(baseDefs), len(headDefs), len(selDirs), lap())
 
 	var base, head []bruin.Result
+	var roots [2]string // checkouts of the base and head sides, while they exist
 	if len(baseSel)+len(headSel) > 0 {
 		tmp, err := os.MkdirTemp("", "breview-*")
 		if err != nil {
@@ -77,6 +78,7 @@ func Run(ctx context.Context, repo gitx.Repo, pr model.PR, logf func(string, ...
 			_ = os.RemoveAll(tmp)
 			_ = repo.PruneWorktrees(cctx)
 		}()
+		roots = [2]string{dirs["base"], dirs["head"]}
 		var res [2]sideResult
 		wg.Add(2)
 		go func() {
@@ -101,7 +103,12 @@ func Run(ctx context.Context, repo gitx.Repo, pr model.PR, logf func(string, ...
 
 	addSections(ctx, repo, pr, files, selDirs)
 	logf("split asset diffs into sections (%s)", lap())
-	return Compute(Input{PR: pr, Base: base, Head: head, Files: files}), nil
+	rev = Compute(Input{PR: pr, Base: base, Head: head, Files: files})
+	if roots[0] != "" {
+		RenderReview(ctx, &rev, base, head, files, roots, DefaultRenderOptions)
+		logf("rendered SQL diffs (%s)", lap())
+	}
+	return rev, nil
 }
 
 type sideResult struct {
