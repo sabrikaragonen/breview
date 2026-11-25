@@ -78,6 +78,43 @@ make build          # builds the UI, then bin/breview
 ./bin/breview --version
 ```
 
+## Updating
+
+```bash
+breview update                  # shows current -> latest and the release notes, asks, then installs
+breview update --check          # only report whether an update exists
+breview update --yes            # no confirmation (scripts)
+breview update --version v0.2.0 # install a specific release, also an older one
+```
+
+`breview update` downloads the archive for your platform from the latest release (through `gh`, which works for the
+private repository with your login; anonymous HTTPS is the fallback when `gh` is missing or the repository is public),
+verifies its SHA-256 against the release's `checksums.txt`, extracts only the `breview` executable, runs it with
+`--version` to confirm it is the release it claims to be, and then replaces the running executable in place (symlinks
+are followed; the new file is renamed over the old one atomically). The previous binary stays next to it as
+`breview.old` and is deleted on the next start. If the install directory is not writable, or breview was installed by a
+package manager (Homebrew, Nix, a system path), it stops and tells you how to update instead; the sudo-free fix is
+re-running `install.sh` into a directory you own. Development builds (`dev`, `-dirty`, built from a git checkout) never
+self-update.
+
+**Update notice.** When the server starts it checks for a newer release in the background: it never delays startup,
+gives up after 5 seconds, runs at most once every 24 hours (the time and result are cached in `update-check.json` in the
+config directory) and writes one line to stderr when an update exists. The UI then shows a small "Update available"
+chip in the PR browser header and the review top bar; its popover shows the versions, a link to the release notes, the
+`breview update` command and an **Update and restart** button. The button downloads and verifies the release, replaces
+the binary and restarts the server in place (same arguments and port, no second browser tab); the page reloads when the
+new version answers. On Windows the server cannot restart itself: it tells you to restart breview. "Remind me later"
+hides the chip for 24 hours. breview never updates without that click or an explicit `breview update`, and the update
+endpoint only replaces the local binary; it never changes anything on GitHub.
+
+**Turning the check off:** set `BREVIEW_NO_UPDATE_CHECK=1`, or add `"updateCheck": false` to `config.json`:
+
+```json
+{ "updateCheck": false }
+```
+
+The check is also skipped for development builds and with `--json`. `breview update` still works when the check is off.
+
 ## Usage
 
 ```bash
@@ -109,6 +146,7 @@ Opening a PR directly lands the browser on `/?repo=owner/repo&pr=123` and warms 
 | `BREVIEW_BRUIN_PATH` | path to the `bruin` binary to use (default: `bruin` on `PATH`) |
 | `BREVIEW_CACHE_DIR` | base directory for the cache (default: the OS user cache dir); breview uses `<dir>/breview` |
 | `BREVIEW_CONFIG_DIR` | base directory for the config file (default: the OS user config dir); breview uses `<dir>/breview` |
+| `BREVIEW_NO_UPDATE_CHECK` | `1` disables the background update check (see "Updating") |
 
 The default repo can also be set in `<UserConfigDir>/breview/config.json` (`~/Library/Application Support/breview/` on
 macOS, `~/.config/breview/` on Linux):
@@ -166,7 +204,7 @@ All errors are JSON `{"error": "..."}` with a 4xx/5xx status. `repo` must match 
 
 | Endpoint | Response |
 | --- | --- |
-| `GET /api/config` | `{defaultRepo, local, initial?: {repo, number}, viewer, version}`; `version` is the breview build version; `viewer` is the login of the authenticated GitHub user (`""` if unknown; resolved once in the background, never blocks startup) |
+| `GET /api/config` | `{defaultRepo, local, initial?: {repo, number}, viewer, version, update?}`; `update` is `{current, latest, available, publishedAt?, notesUrl?, checkedAt}` from the last release check (absent for development builds or when the check is disabled); `version` is the breview build version; `viewer` is the login of the authenticated GitHub user (`""` if unknown; resolved once in the background, never blocks startup) |
 | `GET /api/prs?repo=&state=open\|merged\|closed\|all&q=&limit=50` | `{repo, prs: PRSummary[]}` via `gh pr list` (limit capped at 200; `repo` defaults to `defaultRepo`); every `PRSummary` carries `repo` (`owner/name`) |
 | `GET /api/repos[?refresh=1]` | `{viewer, repos: RepoSummary[], truncated}`: every repository you own, collaborate on or reach through an organisation (`nameWithOwner, owner, name, isPrivate, isFork, isArchived, description, pushedAt, openPRs, viewerPermission`), newest push first. GraphQL `viewer.repositories` by cursor, up to 1000 (`truncated` if more); open-PR counts are fetched in concurrent batches of 25 (selecting them in the paged list roughly doubles its cost). Cached in memory for 5 min, concurrent requests share one fetch. Cold: about 7 s for 220 repos |
 | `GET /api/search/prs?scope=review-requested\|authored\|involved\|all&state=open\|merged\|closed\|all&q=&limit=50[&refresh=1]` | `{prs: PRSummary[], truncated, scope}` (`scope` defaults to `review-requested`, `state` to `open`; limit capped at 200; unknown values 400). GitHub search, newest update first; `closed` excludes merged. See "PR search" below. Cached 30 s per scope+state+q+limit |
@@ -174,6 +212,8 @@ All errors are JSON `{"error": "..."}` with a 4xx/5xx status. `repo` must match 
 | `GET /api/status?repo=&number=` | `{state: idle\|running\|done\|error, message, log[]}` live progress of the computation (poll while `/api/review` is pending) |
 | `GET /api/conversation?repo=&number=[&refresh=1]` | `{description, comments, threads, truncated}`: PR description, timeline comments (issue comments and review summaries, bots flagged) and inline review threads, as GitHub-rendered HTML. One GraphQL query via `gh` (cursor-paginated up to 500 per list; `truncated` if more remain or a thread has over 50 comments); cached in memory for 20 s |
 | `GET /api/file?repo=&number=&path=&side=base\|head` | raw file content (`text/plain`) |
+| `POST /api/update` | body `{}`; starts downloading, verifying and installing the latest release, then restarts the server in place (202 with the status; 409 if one is running, 400 for development builds). Local only: it never touches GitHub state. Same guard as the other POSTs |
+| `GET /api/update/status` | `{state: idle\|downloading\|verifying\|installing\|restarting\|error, version?, error?, restartRequired?, message?}` |
 
 ### PR search
 
@@ -243,6 +283,7 @@ main.go, web.go          CLI and //go:embed all:web/dist
 internal/appdirs         cache/config locations and the review-machine migration
 internal/preflight       startup checks for git, gh and bruin
 internal/version         build info injected with -ldflags
+internal/update          release check, `breview update`, checksum-verified in-place self-update
 internal/model           JSON contract types
 internal/gitx            git wrapper (diff, sparse worktrees, ls-tree, show)
 internal/github          gh wrapper, PR ref parsing, clone cache
@@ -275,7 +316,7 @@ cd web && npm run dev    # terminal 2: Vite on :5173, proxies /api to :7878; ope
 
 CORS is enabled for the Vite origin; POSTs need `X-Breview: 1`.
 
-The GitHub owner (`sabrikaragonen`) appears in the Go module path, `install.sh` and this README; change it
+The GitHub owner (`sabrikaragonen`) appears in the Go module path, `install.sh`, `internal/update` and this README; change it
 everywhere with `make set-owner OWNER=<owner>`.
 
 ## Releasing

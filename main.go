@@ -25,6 +25,7 @@ import (
 	"github.com/sabrikaragonen/breview/internal/review"
 	"github.com/sabrikaragonen/breview/internal/server"
 	"github.com/sabrikaragonen/breview/internal/session"
+	"github.com/sabrikaragonen/breview/internal/update"
 	"github.com/sabrikaragonen/breview/internal/version"
 )
 
@@ -33,6 +34,7 @@ const usage = `Usage:
   breview [flags] <owner/repo>         open the PR picker for that repo
   breview [flags] <pr>                 open a PR directly
   breview [flags] --repo <path> --base <ref> --head <ref>
+  breview update [--check] [--version vX.Y.Z] [--yes]   update breview itself
 
 <pr> is a GitHub PR URL, owner/repo#123, or a bare number (repo taken from the current directory).
 
@@ -41,6 +43,7 @@ Environment:
   BREVIEW_BRUIN_PATH    path to the bruin binary to use (default: bruin on PATH)
   BREVIEW_CACHE_DIR     base directory for the cache (default: the OS user cache dir)
   BREVIEW_CONFIG_DIR    base directory for config.json (default: the OS user config dir)
+  BREVIEW_NO_UPDATE_CHECK  set to 1 to disable the background update check
 
 Flags:
 `
@@ -56,6 +59,11 @@ func main() {
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "update" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return runUpdate(ctx, os.Args[2:])
+	}
 	fs := flag.NewFlagSet("breview", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, usage); fs.PrintDefaults() }
 	host := fs.String("host", "127.0.0.1", "address to listen on (the API can write to GitHub as you: keep it loopback)")
@@ -86,6 +94,10 @@ func run() error {
 	if *showVersion {
 		fmt.Println(version.String())
 		return nil
+	}
+	if os.Getenv(update.EnvRestarted) != "" { // re-exec'd by an update: the tab is already open
+		*noOpen = true
+		_ = os.Unsetenv(update.EnvRestarted)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -246,7 +258,12 @@ func run() error {
 	if initial != nil {
 		go func() { _, _ = opts.Sessions.Review(ctx, *initial, false) }() // warm up
 	}
-	return server.Serve(ctx, net.JoinHostPort(*host, strconv.Itoa(*port)), server.New(opts), func(a net.Addr) {
+	serveCtx, stopServing := context.WithCancel(ctx)
+	defer stopServing()
+	su := newSelfUpdate(stopServing, logf)
+	su.pinPort = *port == 0
+	opts.Update, opts.Restart = su.svc, su.restart
+	err = server.Serve(serveCtx, net.JoinHostPort(*host, strconv.Itoa(*port)), server.New(opts), func(a net.Addr) {
 		url := "http://" + a.String()
 		if initial != nil {
 			url += "/?repo=" + initial.Repo + "&pr=" + strconv.Itoa(initial.Number)
@@ -255,7 +272,12 @@ func run() error {
 		if !*noOpen {
 			openBrowser(url)
 		}
+		su.started(ctx, a)
 	})
+	if err != nil && !su.restarting() { // a slow connection must not block a requested restart
+		return err
+	}
+	return su.reexec()
 }
 
 func isLoopbackHost(h string) bool {

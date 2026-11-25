@@ -3,6 +3,7 @@ import type { ThemePref } from "../hooks/useTheme";
 import type { PRRef } from "../types";
 import type { Route } from "../lib/route";
 import { PRSwitcher } from "./PRSwitcher";
+import { UpdateChip } from "./UpdateChip";
 
 /** PR navigation; absent in local mode (single review, no picker). */
 export interface TopBarNav {
@@ -91,6 +92,7 @@ export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesC
             ↻
           </button>
         )}
+        <UpdateChip />
         <button type="button" className="btn icon" onClick={onTheme} title={`Theme: ${theme} (click to change)`} aria-label={`Theme: ${theme}. Click to change`}>
           {THEME_ICON[theme]}
         </button>

@@ -1,0 +1,17 @@
+/* Update notice: the chip in the PR browser header and the review top bar, and its popover. */
+.update-wrap { position: relative; display: inline-flex; flex: none; }
+.update-chip { gap: 6px; border-color: var(--accent); color: var(--accent); background: var(--accent-subtle); }
+.update-chip:hover { background: var(--accent-subtle); border-color: var(--accent-hover); }
+.update-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+.update-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 60; width: 300px; max-width: calc(100vw - 24px); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow-pop); padding: 12px; display: flex; flex-direction: column; gap: 8px; text-align: left; font-weight: 400; white-space: normal; color: var(--text); }
+.update-title { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; }
+.update-link { color: var(--accent); text-decoration: none; width: fit-content; }
+.update-link:hover { text-decoration: underline; }
+.update-cmd { display: flex; flex-direction: column; gap: 4px; }
+.update-cmd code { background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--r-sm); padding: 4px 8px; width: fit-content; user-select: all; }
+.update-actions { display: flex; gap: 6px; margin-top: 2px; }
+.update-progress { display: flex; flex-direction: column; gap: 6px; }
+.update-progress .bar { display: block; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+.update-progress .bar > span { display: block; height: 100%; background: var(--accent-fill); transition: width 300ms ease; }
+.update-error { color: var(--removed); background: var(--removed-bg); border-radius: var(--r-sm); padding: 6px 8px; overflow-wrap: anywhere; }
+.update-note { background: var(--surface); border-radius: var(--r-sm); padding: 6px 8px; }
