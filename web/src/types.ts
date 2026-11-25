@@ -33,6 +33,8 @@ export interface FileDiff {
   deletions: number;
   /** Only for asset files with an embedded @bruin block: order is code first, then definition; a section is present only if it has changes. */
   sections?: DiffSection[];
+  /** short hash of the change that stays the same while this item's diff does (absent in reviews cached by older versions) */
+  fingerprint?: string;
 }
 
 export interface DiffSection {
@@ -101,6 +103,8 @@ export interface AssetNode {
   after?: AssetInfo;
   /** `bruin validate` counts for this asset */
   issues?: NodeIssues;
+  /** changed and impacted assets only; see FileDiff.fingerprint */
+  fingerprint?: string;
 }
 
 export interface Edge {

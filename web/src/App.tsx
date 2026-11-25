@@ -1,9 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { fetchConfig, mockReason } from "./api";
 import type { AppConfig, PRRef, Review, ScopeMode, Thread, ViewId } from "./types";
 import { buildAdjacency, changedAncestors, changedOrder, computeScope, hiddenNeighbourCounts, isChanged, pipelineStats } from "./lib/graph";
 import { useHashSelection } from "./hooks/useHashSelection";
 import { useViewed } from "./hooks/useViewed";
+import { useItemFilter, useVisit } from "./hooks/useVisit";
+import { changedSinceVisit, filterIds, stepIds, visitSummary } from "./lib/visit";
+import { fingerprintOr, progressOf } from "./lib/viewedState";
+import { restrictClassified, restrictScope } from "./lib/itemFilter";
+import { SinceBanner } from "./components/SinceBanner";
+import { ItemFilterControl } from "./components/ItemFilterControl";
 import { useTheme } from "./hooks/useTheme";
 import { readStorage, useStoredState, writeStorage } from "./hooks/storage";
 import { useRoute } from "./hooks/useRoute";
@@ -155,7 +161,6 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
     const v = Number(readStorage(PANEL_KEY));
     return Number.isFinite(v) && v >= 320 ? v : 560;
   });
-  const { viewed, toggle } = useViewed(review.pr);
   const [showFiles, setShowFiles] = useStoredState<boolean>("breview:show-files", true, (v): v is boolean => typeof v === "boolean");
   const [laneCollapsed, setLaneCollapsed] = useStoredState<boolean>("breview:files-lane-collapsed", false, (v): v is boolean => typeof v === "boolean");
   // the lane was opened for a selection or a "go to" without touching the remembered preference
@@ -170,13 +175,13 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
   const pipeById = useMemo(() => new Map(review.pipelines.map((p) => [p.id, p])), [review]);
   const stats = useMemo(() => pipelineStats(review.pipelines, review.nodes), [review]);
   const order = useMemo(() => changedOrder(review.nodes, review.edges), [review]);
-  const scoped = useMemo(() => computeScope(review.nodes, adj, { mode, expanded, pipelineId }), [review, adj, mode, expanded, pipelineId]);
+  const baseVisible = useMemo(() => computeScope(review.nodes, adj, { mode, expanded, pipelineId }), [review, adj, mode, expanded, pipelineId]);
   const issueCount = useMemo(() => countWithIssues(review.nodes), [review]);
-  // "Only with issues" lists every asset with an issue, not just those in the current scope: pre-existing issues sit on unchanged assets
-  const filterOn = onlyIssues && issueCount > 0;
-  const visible = useMemo(() => (filterOn ? nodesWithIssues(review.nodes, pipelineId) : scoped), [filterOn, review, pipelineId, scoped]);
+  // "Only with issues" lists every asset with an issue, not just those in the current scope: pre-existing issues sit on unchanged assets.
+  // It composes with the item filter below: the item filter then restricts what is left.
+  const issuesOn = onlyIssues && issueCount > 0;
+  const issueScope = useMemo(() => (issuesOn ? nodesWithIssues(review.nodes, pipelineId) : baseVisible), [issuesOn, review, pipelineId, baseVisible]);
   const pipeIssues = useMemo(() => pipelineHeaders(review.validation), [review]);
-  const hiddenCounts = useMemo(() => hiddenNeighbourCounts(visible, adj), [visible, adj]);
 
   const convData = conversation?.state.phase === "ready" ? conversation.state.data : null;
   const pathIndex = useMemo(() => buildPathIndex(review.nodes), [review]);
@@ -203,10 +208,45 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
 
   const classified = useMemo(() => classifyFiles(review.pipelines, review.otherFiles), [review]);
   const noAssetChanges = review.nodes.every((n) => !isChanged(n));
-  const filesShown = (showFiles || noAssetChanges) && !filterOn;
+  const filesShown = (showFiles || noAssetChanges) && !issuesOn;
+  const changedIds = useMemo(() => [...order, ...classified.all.map((f) => f.id)], [order, classified]);
+
+  // viewed / updated / new per item, the last visit, and the filter built on them
+  const prRef = useContext(ReviewRefContext);
+  const fingerprints = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const n of review.nodes) if (!n.external && (n.status !== "unchanged" || n.impacted)) m.set(n.id, fingerprintOr(n.fingerprint, review.pr.headSha));
+    for (const f of classified.all) m.set(f.id, fingerprintOr(f.file.fingerprint, review.pr.headSha));
+    return m;
+  }, [review, classified]);
+  const { viewed, updated, entries, states, toggle } = useViewed(review.pr, fingerprints);
+  const lastVisit = useVisit(review.pr, fingerprints);
+  const [itemFilter, setItemFilterRaw] = useItemFilter(review.pr);
+  // "Step through them": j/k walk only these, without hiding the rest of the graph
+  const [stepOnly, setStepOnly] = useState<ReadonlySet<string> | null>(null);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const sinceChanged = useMemo(() => {
+    const all = changedSinceVisit(fingerprints, lastVisit);
+    return new Set(changedIds.filter((id) => all.has(id)));
+  }, [fingerprints, lastVisit, changedIds]);
+  const keepRaw = useMemo(() => filterIds(itemFilter, { ids: changedIds, states, changed: sinceChanged }), [itemFilter, changedIds, states, sinceChanged]);
+  const emptyFilter = keepRaw !== null && keepRaw.size === 0;
+  const keep = emptyFilter ? null : keepRaw;
+  const setItemFilter = useCallback((f: typeof itemFilter) => {
+    setStepOnly(null);
+    setItemFilterRaw(f);
+  }, [setItemFilterRaw]);
+  const scoped = useMemo(() => restrictScope(issueScope, keep, adj), [issueScope, keep, adj]);
+  const visible = scoped.visible;
+  const hiddenCounts = useMemo(() => hiddenNeighbourCounts(visible, adj), [visible, adj]);
+  const graphClassified = useMemo(() => restrictClassified(classified, keep), [classified, keep]);
+  const dimmed = useMemo(() => {
+    if (!stepOnly) return scoped.context;
+    return new Set([...visible, ...graphClassified.all.map((f) => f.id)].filter((id) => !stepOnly.has(id)));
+  }, [stepOnly, scoped, visible, graphClassified]);
   const specs = useMemo(
-    () => fileSpecs(classified, { show: filesShown, pipelineId, expanded: fileExpanded, laneCollapsed: laneCollapsed && !laneRevealed }),
-    [classified, filesShown, pipelineId, fileExpanded, laneCollapsed, laneRevealed],
+    () => fileSpecs(graphClassified, { show: filesShown, pipelineId, expanded: fileExpanded, laneCollapsed: laneCollapsed && !laneRevealed }),
+    [graphClassified, filesShown, pipelineId, fileExpanded, laneCollapsed, laneRevealed],
   );
   const fileThreads = useMemo(() => {
     const m = threadsByFile(classified.all, review.nodes, convData?.threads ?? []);
@@ -220,8 +260,13 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
     return m;
   }, [threadCounts, fileThreads]);
 
-  const changedIds = useMemo(() => [...order, ...classified.all.map((f) => f.id)], [order, classified]);
-  const reviewedCount = useMemo(() => changedIds.filter((id) => viewed.has(id)).length, [changedIds, viewed]);
+  const reviewedCount = useMemo(() => progressOf(changedIds, states).reviewed, [changedIds, states]);
+  const updatedCount = useMemo(() => changedIds.filter((id) => updated.has(id)).length, [changedIds, updated]);
+  const filterCounts = useMemo(
+    () => ({ all: changedIds.length, unreviewed: changedIds.filter((id) => states.get(id) !== "viewed").length, updated: sinceChanged.size }),
+    [changedIds, states, sinceChanged],
+  );
+  const summary = visitSummary(lastVisit, review.pr.headSha, sinceChanged);
 
   // lets the PR picker show "4 / 12 reviewed" for PRs you have started
   useEffect(() => {
@@ -323,14 +368,14 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
 
   const step = useCallback(
     (dir: 1 | -1) => {
-      const list = [...order.filter((id) => visible.has(id)), ...specs.visible.map((f) => f.id)];
+      const list = stepIds([...order.filter((id) => visible.has(id) && !scoped.context.has(id)), ...specs.visible.map((f) => f.id)], stepOnly);
       if (!list.length) return;
       const i = selectedId ? list.indexOf(selectedId) : -1;
       const next = i === -1 ? (dir === 1 ? 0 : list.length - 1) : (i + dir + list.length) % list.length;
       const id = list[next];
       if (id) select(id, { focus: true });
     },
-    [order, visible, specs, selectedId, select],
+    [order, visible, scoped, specs, stepOnly, selectedId, select],
   );
 
   useEffect(() => {
@@ -395,6 +440,27 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
     window.addEventListener("pointerup", up);
   };
 
+  /** banner action: j/k walk only what changed since the last visit, starting with the first of them */
+  const stepThroughChanged = useCallback(() => {
+    setStepOnly(sinceChanged);
+    setItemFilterRaw("all");
+    const first = [...order.filter((id) => sinceChanged.has(id)), ...classified.all.map((f) => f.id).filter((id) => sinceChanged.has(id))][0];
+    if (first) select(first, { focus: true });
+  }, [sinceChanged, order, classified, select, setItemFilterRaw]);
+
+  const filterControl = (
+    <>
+      <ItemFilterControl value={itemFilter} onChange={setItemFilter} counts={filterCounts} noVisit={lastVisit === null} />
+      {stepOnly && (
+        <span className="step-pill">
+          Stepping through {stepOnly.size} updated · j/k
+          <button type="button" className="link small" onClick={() => setStepOnly(null)}>Clear</button>
+        </span>
+      )}
+      {emptyFilter && <span className="muted small">{itemFilter === "updated" ? "Nothing changed since your last visit." : "Everything is reviewed."}</span>}
+    </>
+  );
+
   const upstream = selected ? adj.up.get(selected.id) ?? [] : [];
   const downstream = selected ? adj.down.get(selected.id) ?? [] : [];
   const whyAncestors = useMemo(() => (selected && selected.impacted ? changedAncestors(selected.id, review.nodes, review.edges, adj) : []), [selected, review, adj]);
@@ -404,6 +470,7 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
       <TopBar
         review={review}
         reviewed={reviewedCount}
+        updated={updatedCount}
         total={changedIds.length}
         otherFiles={classified.lane.reduce((n, g) => n + g.files.length, 0)}
         onGoToLane={goToLane}
@@ -432,6 +499,17 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
         }
       />
       {banner && <div className="banner">{banner}</div>}
+      {summary && !bannerDismissed && (
+        <SinceBanner
+          pr={prRef}
+          from={summary.from}
+          to={summary.to}
+          changed={summary.changed}
+          onShowOnly={() => setItemFilter("updated")}
+          onStep={stepThroughChanged}
+          onDismiss={() => setBannerDismissed(true)}
+        />
+      )}
       {parseErrorPipes.length > 0 && (
         <div className="warn-banner" role="alert">
           {parseErrorPipes.map((p) => (
@@ -453,7 +531,7 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
           ) : (
             <>
               {noAssetChanges ? (
-                <div className="gnote muted small">No Bruin assets changed in this PR. The changed files are below.</div>
+                <div className="gnote muted small">No Bruin assets changed in this PR. The changed files are below. {filterControl}</div>
               ) : (
                 <GraphToolbar
                   mode={mode}
@@ -469,7 +547,8 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
                   visibleCount={visible.size}
                   onPick={(id) => select(id, { focus: true })}
                   searchRef={searchRef}
-                  {...(issueCount > 0 ? { issueFilter: { on: filterOn, count: issueCount, onChange: setOnlyIssues } } : {})}
+                  {...(issueCount > 0 ? { issueFilter: { on: issuesOn, count: issueCount, onChange: setOnlyIssues } } : {})}
+                  itemFilter={filterControl}
                 />
               )}
               <div className="graph-wrap">
@@ -483,10 +562,12 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
                   threadCounts={allThreadCounts}
                   selectedId={selectedValid ? selectedId : null}
                   viewed={viewed}
+                  updated={updated}
+                  dimmed={dimmed}
                   focus={focus}
-                  fitKey={`${mode}|${pipelineId ?? ""}|${filesShown}|${filterOn}`}
+                  fitKey={`${mode}|${pipelineId ?? ""}|${filesShown}|${issuesOn}`}
                   fileSpecs={specs}
-                  classified={classified}
+                  classified={graphClassified}
                   onToggleKey={toggleKey}
                   onToggleLane={toggleLane}
                   onFocusNode={focusNode}
@@ -509,6 +590,8 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
                 prUrl={review.pr.url}
                 threads={allThreads.get(selectedFile.id) ?? []}
                 viewed={viewed.has(selectedFile.id)}
+                updated={updated.has(selectedFile.id) ? (entries[selectedFile.id] ?? null) : null}
+                headSha={review.pr.headSha}
                 onToggleViewed={() => toggle(selectedFile.id)}
                 onClose={() => setSelectedId(null)}
                 onToggleWide={() => {
@@ -534,6 +617,8 @@ function Workspace({ review, banner, theme, nav, conversation, checks }: { check
                 threads={nodeThreads.get(selected.id) ?? []}
                 issues={issuesForNode(review.validation, selected.id)}
                 viewed={viewed.has(selected.id)}
+                updated={updated.has(selected.id) ? (entries[selected.id] ?? null) : null}
+                headSha={review.pr.headSha}
                 onToggleViewed={() => toggle(selected.id)}
                 onSelect={(id) => select(id, { focus: true })}
                 onClose={() => setSelectedId(null)}

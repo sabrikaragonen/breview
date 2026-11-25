@@ -8,6 +8,9 @@ import { visualKind } from "./AssetNode";
 import { ThreadList } from "./ThreadCard";
 import { ValidationSection } from "./ValidationSection";
 import type { ValidationIssue } from "../types/validation";
+import { InterdiffView, SinceToggle } from "./InterdiffView";
+import { UpdatedNote } from "./UpdatedMarker";
+import type { ViewedEntry } from "../types/since";
 
 interface Props {
   node: AssetNode;
@@ -21,6 +24,10 @@ interface Props {
   /** `bruin validate` issues of this asset, new first */
   issues?: ValidationIssue[];
   viewed: boolean;
+  /** the stored viewed entry when the item changed after it was viewed; null otherwise */
+  updated?: ViewedEntry | null;
+  /** current head commit of the review */
+  headSha?: string;
   onToggleViewed: () => void;
   onSelect: (id: string) => void;
   onClose: () => void;
@@ -50,6 +57,7 @@ export function DetailPanel(p: Props) {
   const [format, setFormat] = useDiffFormat();
   const [split, setSplit] = useSplitSections();
   const [copied, setCopied] = useState(false);
+  const [since, setSince] = useState(true);
   const kind = visualKind(n);
 
   const copy = () => {
@@ -93,6 +101,7 @@ export function DetailPanel(p: Props) {
             <input type="checkbox" checked={p.viewed} onChange={p.onToggleViewed} /> Mark as viewed
           </label>
         )}
+        {p.updated && <UpdatedNote entry={p.updated} />}
       </div>
 
       <div className="detail-body">
@@ -123,11 +132,16 @@ export function DetailPanel(p: Props) {
             <div className="sec-head">
               <h4>File changes</h4>
               <span className="sec-tools">
+                {p.updated && p.headSha && <SinceToggle since={since} onChange={setSince} />}
                 {n.files.some(hasSections) && <SplitToggle split={split} onChange={setSplit} />}
                 <FormatToggle format={format} onChange={setFormat} />
               </span>
             </div>
-            <DiffView files={n.files} format={format} split={split} />
+            {p.updated && p.headSha && since ? (
+              <InterdiffView files={n.files} from={p.updated.headSha} to={p.headSha} format={format} split={split} />
+            ) : (
+              <DiffView files={n.files} format={format} split={split} />
+            )}
           </div>
         ) : (
           <div className="why">

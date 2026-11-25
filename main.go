@@ -135,7 +135,7 @@ func run() error {
 			if mb, err := repo.MergeBase(ctx, pr.BaseSha, pr.HeadSha); err == nil {
 				if rev, ok := diskCache.Load(key.Repo, key.Number, pr.HeadSha, mb); ok {
 					logf("loaded review from the disk cache")
-					return session.Entry{Review: rev, Read: repo.Show}, nil
+					return session.Entry{Review: rev, Read: repo.Show, Git: &repo}, nil
 				}
 			}
 		}
@@ -148,7 +148,7 @@ func run() error {
 				logf("could not write the disk cache: %v", err)
 			}
 		}
-		return session.Entry{Review: rev, Read: repo.Show}, nil
+		return session.Entry{Review: rev, Read: repo.Show, Git: &repo}, nil
 	}
 
 	opts := server.Options{}
@@ -168,7 +168,7 @@ func run() error {
 			return printJSON(rev)
 		}
 		opts.Config.Local = true
-		opts.Local = &session.Entry{Review: rev, Read: repo.Show}
+		opts.Local = &session.Entry{Review: rev, Read: repo.Show, Git: &repo}
 	default:
 		if len(positional) == 1 && session.ValidRepo(positional[0]) {
 			opts.Config.DefaultRepo = positional[0]
