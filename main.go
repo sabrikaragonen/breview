@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/sabrikaragonen/breview/internal/ai"
 	"github.com/sabrikaragonen/breview/internal/appdirs"
 	"github.com/sabrikaragonen/breview/internal/github"
 	"github.com/sabrikaragonen/breview/internal/gitx"
@@ -41,6 +42,10 @@ Environment:
   BREVIEW_BRUIN_PATH    path to the bruin binary to use (default: bruin on PATH)
   BREVIEW_CACHE_DIR     base directory for the cache (default: the OS user cache dir)
   BREVIEW_CONFIG_DIR    base directory for config.json (default: the OS user config dir)
+  BREVIEW_AI_PROVIDER   preferred AI summary provider: claude or codex (default: the first installed)
+  BREVIEW_AI_CLAUDE_CMD, BREVIEW_AI_CODEX_CMD     path of the claude / codex CLI (default: on PATH)
+  BREVIEW_AI_CLAUDE_MODEL, BREVIEW_AI_CODEX_MODEL model passed to the CLI (default: the CLI's own)
+  BREVIEW_AI_TIMEOUT    seconds one AI summary may take (default 180)
 
 Flags:
 `
@@ -239,6 +244,7 @@ func run() error {
 		return fmt.Errorf("load embedded frontend: %w", err)
 	}
 	opts.Static = static
+	opts.AI = newAIService(ctx, logf)
 	opts.Host, opts.Port = *host, *port
 	if !isLoopbackHost(*host) {
 		logf("warning: listening on %s; anyone who can reach it can comment on GitHub as you", *host)
@@ -256,6 +262,17 @@ func run() error {
 			openBrowser(url)
 		}
 	})
+}
+
+// newAIService wires the AI summary feature: the agent CLIs found on PATH and
+// the "ai" settings of config.json / BREVIEW_AI_* variables.
+func newAIService(ctx context.Context, logf func(string, ...any)) *ai.Service {
+	cfgDir, _ := appdirs.Config()
+	cache, err := ai.DefaultCache()
+	if err != nil {
+		logf("AI summary cache disabled (%v)", err)
+	}
+	return ai.New(ctx, ai.LoadSettings(cfgDir, os.Getenv), cache, ai.DefaultEnv())
 }
 
 func isLoopbackHost(h string) bool {

@@ -6,6 +6,7 @@ import { DiffView, FormatToggle, SplitToggle, hasSections, useDiffFormat, useSpl
 import { FileViewer } from "./FileViewer";
 import { visualKind } from "./AssetNode";
 import { ThreadList } from "./ThreadCard";
+import { NodeExplain } from "./NodeExplain";
 
 interface Props {
   node: AssetNode;
@@ -99,6 +100,8 @@ export function DetailPanel(p: Props) {
             {p.pipeline.parseErrors.head && <div className="mono small">head: {p.pipeline.parseErrors.head}</div>}
           </div>
         )}
+
+        <NodeExplain node={n} onSelect={p.onSelect} />
 
         <ChangeSummary node={n} onSelect={p.onSelect} knownIds={new Set(p.byId.keys())} />
 

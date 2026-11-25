@@ -26,6 +26,10 @@ import { DetailPanel } from "./components/DetailPanel";
 import { FileDetailPanel } from "./components/FileDetailPanel";
 import { ConversationDrawer } from "./components/ConversationDrawer";
 import { FilesDrawer, FilesList, filesCount, type FilesContent } from "./components/FilesDrawer";
+import { AIProvider } from "./components/AIProvider";
+import { useAI, useAIRaw } from "./components/AIContext";
+import { AIDrawer } from "./components/AIDrawer";
+import { stepOrder, stepPosition } from "./lib/ai";
 
 type ConfigState = { phase: "loading" } | { phase: "error"; message: string } | { phase: "ready"; config: AppConfig };
 
@@ -128,7 +132,9 @@ function ReviewScreen({ pr, origin = null, viewer, theme, navigate }: { pr: PRRe
   return (
     <ReviewRefContext.Provider value={pr}>
       <CommentingProvider key={key} pr={pr} conversation={conversation} viewer={viewer} prUrl={state.result.review.pr.url}>
-        <Workspace review={state.result.review} banner={state.result.mock ? state.result.mockReason ?? mockReason() : undefined} theme={theme} nav={nav} conversation={conversation} />
+        <AIProvider key={key} pr={pr} review={state.result.review}>
+          <Workspace review={state.result.review} banner={state.result.mock ? state.result.mockReason ?? mockReason() : undefined} theme={theme} nav={nav} conversation={conversation} />
+        </AIProvider>
       </CommentingProvider>
       {notice && <div className="toast" role="status">{notice}</div>}
     </ReviewRefContext.Provider>
@@ -159,6 +165,8 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
   const [fileExpanded, setFileExpanded] = useState<ReadonlySet<string>>(new Set());
   const searchRef = useRef<HTMLInputElement>(null);
   const reveal = useCommenting()?.reveal ?? null;
+  const ai = useAI();
+  const aiRaw = useAIRaw();
 
   const adj = useMemo(() => buildAdjacency(review.nodes, review.edges), [review]);
   const byId = useMemo(() => new Map(review.nodes.map((n) => [n.id, n])), [review]);
@@ -297,8 +305,15 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
   // an id from a stale URL hash (or removed from scope) should not leave a ghost panel
   const selectedValid = selected !== undefined || selectedFile !== undefined;
 
+  const aiStepIds = ai?.stepIds ?? null;
   const step = useCallback(
     (dir: 1 | -1) => {
+      if (aiStepIds) {
+        // the AI's suggested review order, until the reviewer stops it
+        const next = stepOrder(aiStepIds, selectedId, dir, (id) => byId.has(id));
+        if (next) select(next, { focus: true });
+        return;
+      }
       const list = [...order.filter((id) => visible.has(id)), ...specs.visible.map((f) => f.id)];
       if (!list.length) return;
       const i = selectedId ? list.indexOf(selectedId) : -1;
@@ -306,15 +321,30 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
       const id = list[next];
       if (id) select(id, { focus: true });
     },
-    [order, visible, specs, selectedId, select],
+    [order, visible, specs, selectedId, select, aiStepIds, byId],
+  );
+
+  const openAI = useCallback(
+    (open: boolean) => {
+      if (!ai) return;
+      if (open) {
+        setConvOpen(false);
+        setFilesOpen(false);
+        setSwitcherOpen(false);
+      }
+      ai.setDrawerOpen(open);
+    },
+    [ai],
   );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      if (ai?.consentOpen) return; // the consent dialog owns the keyboard
       if (e.key === "Escape") {
         if (switcherOpen) setSwitcherOpen(false);
+        else if (ai?.drawerOpen) ai.setDrawerOpen(false);
         else if (convOpen) setConvOpen(false);
         else if (filesOpen) setFilesOpen(false);
         else if (selectedId) setSelectedId(null);
@@ -326,7 +356,11 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
       else if (e.key === "c" && conversation) {
         e.preventDefault();
         setFilesOpen(false);
+        ai?.setDrawerOpen(false);
         setConvOpen((v) => !v);
+      } else if (e.key === "a" && ai) {
+        e.preventDefault();
+        openAI(!ai.drawerOpen);
       } else if (e.key === "o" && nav) {
         e.preventDefault();
         setSwitcherOpen((v) => !v);
@@ -337,7 +371,25 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, filesOpen, convOpen, conversation, selectedId, setSelectedId, switcherOpen, nav]);
+  }, [step, filesOpen, convOpen, conversation, selectedId, setSelectedId, switcherOpen, nav, ai, openAI]);
+
+  // "Start a comment with this" on an AI question: the draft is already written, show the box it is in
+  const commentRequests = ai?.commentRequests ?? 0;
+  const seenCommentRequests = useRef(commentRequests);
+  useEffect(() => {
+    if (commentRequests === seenCommentRequests.current) return;
+    seenCommentRequests.current = commentRequests;
+    ai?.setDrawerOpen(false);
+    setFilesOpen(false);
+    if (!conversation) return;
+    setConvOpen(true);
+    // the box is far down the drawer: bring it into view once the drawer is there
+    window.setTimeout(() => {
+      const box = document.querySelector<HTMLTextAreaElement>(".add-comment .composer-input");
+      box?.scrollIntoView({ block: "center" });
+      box?.focus({ preventScroll: true });
+    }, 80);
+  }, [commentRequests, ai, conversation]);
 
   // keep focus on a freshly deep-linked node
   const didInitialFocus = useRef(false);
@@ -384,8 +436,9 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
         otherFiles={classified.lane.reduce((n, g) => n + g.files.length, 0)}
         onGoToLane={goToLane}
         filesCount={filesCount(filesContent)}
-        conversation={conversation && { count: convData ? conversationBadge(convData) : null, onOpen: () => { setFilesOpen(false); setConvOpen(true); } }}
-        onOpenFiles={() => { setConvOpen(false); setFilesOpen(true); }}
+        conversation={conversation && { count: convData ? conversationBadge(convData) : null, onOpen: () => { setFilesOpen(false); ai?.setDrawerOpen(false); setConvOpen(true); } }}
+        onOpenFiles={() => { setConvOpen(false); ai?.setDrawerOpen(false); setFilesOpen(true); }}
+        ai={ai && { onOpen: () => openAI(!ai.drawerOpen), running: ai.pr.state.phase === "running", ready: ai.pr.state.phase === "done" }}
         theme={theme.pref}
         onTheme={theme.cycle}
         nav={
@@ -466,7 +519,19 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
                   onSelect={(id) => select(id)}
                   onExpand={expand}
                 />
-                <div className="kbd-hint muted small">j/k step through changes · / search{conversation ? " · c conversation" : ""}{nav ? " · o switch PR" : ""} · Esc close</div>
+                {ai && aiStepIds && (
+                  <div className="ai-step-pill" role="status">
+                    <span>AI review order: step {stepPosition(aiStepIds, selectedId) || "–"} of {aiStepIds.length}</span>
+                    <span className="muted small">j/k</span>
+                    <button type="button" className="link small" onClick={() => openAI(true)}>Summary</button>
+                    <button type="button" className="link small" onClick={() => ai.setStepIds(null)}>Stop</button>
+                  </div>
+                )}
+                <div className="kbd-hint muted small">
+                  j/k step through changes · / search{conversation ? " · c conversation" : ""}
+                  {ai ? " · a AI summary" : aiRaw ? " · AI summary: install the claude or codex CLI and sign in, then reload" : ""}
+                  {nav ? " · o switch PR" : ""} · Esc close
+                </div>
               </div>
             </>
           )}
@@ -531,6 +596,16 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
         />
       )}
       {filesOpen && <FilesDrawer content={filesContent} onClose={() => setFilesOpen(false)} />}
+      {ai?.drawerOpen && (
+        <AIDrawer
+          ai={ai}
+          onGoToNode={(id) => {
+            ai.setDrawerOpen(false);
+            select(id, { focus: true });
+          }}
+          onClose={() => ai.setDrawerOpen(false)}
+        />
+      )}
     </div>
   );
 }

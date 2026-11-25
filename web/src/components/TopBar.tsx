@@ -26,6 +26,8 @@ interface Props {
   /** null when there is no conversation (local mode) or it is not loaded: the button is hidden */
   conversation: { count: number | null; onOpen: () => void } | null;
   onOpenFiles: () => void;
+  /** null when no agent CLI is installed: the button is hidden */
+  ai?: { onOpen: () => void; running: boolean; ready: boolean } | null;
   theme: ThemePref;
   onTheme: () => void;
   nav: TopBarNav | null;
@@ -33,7 +35,7 @@ interface Props {
 
 const THEME_ICON: Record<ThemePref, string> = { system: "◐", light: "☀", dark: "☾" };
 
-export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesCount, conversation, onOpenFiles, theme, onTheme, nav }: Props) {
+export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesCount, conversation, onOpenFiles, ai, theme, onTheme, nav }: Props) {
   const { pr, summary } = review;
   const a = summary.assets;
   const pct = total ? Math.round((reviewed / total) * 100) : 0;
@@ -81,6 +83,13 @@ export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesC
         {conversation && (
           <button type="button" className="btn" onClick={conversation.onOpen} title="Description, comments and review threads (c)">
             Conversation{conversation.count !== null && conversation.count > 0 && <span className="count">{conversation.count}</span>}
+          </button>
+        )}
+        {ai && (
+          <button type="button" className="btn ai-btn" onClick={ai.onOpen} title="AI summary of this pull request (a)" aria-label="AI summary">
+            <span aria-hidden="true">✦</span> <span className="ai-label">AI summary</span>
+            {ai.running && <span className="ai-dot" role="status" aria-label="running" />}
+            {!ai.running && ai.ready && <span className="ai-dot ready" aria-label="ready" />}
           </button>
         )}
         <button type="button" className="btn" onClick={onOpenFiles}>

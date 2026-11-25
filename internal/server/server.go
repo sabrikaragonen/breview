@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sabrikaragonen/breview/internal/ai"
 	"github.com/sabrikaragonen/breview/internal/model"
 	"github.com/sabrikaragonen/breview/internal/session"
 )
@@ -90,6 +91,8 @@ type Options struct {
 	Port           int            // the port the server listens on; non-zero enables the Host port check
 	Local          *session.Entry // local mode: the single review
 	Static         fs.FS          // may be nil (API only)
+	// AI runs AI summaries with a locally installed agent CLI; the endpoints answer 404 when nil.
+	AI *ai.Service
 }
 
 var allowedOrigins = map[string]bool{
@@ -112,6 +115,10 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("POST /api/threads", s.postThread)
 	mux.HandleFunc("POST /api/threads/reply", s.postReply)
 	mux.HandleFunc("POST /api/threads/resolve", s.postResolve)
+	mux.HandleFunc("GET /api/ai/providers", s.aiProviders)
+	mux.HandleFunc("POST /api/ai/summary", s.postAISummary)
+	mux.HandleFunc("GET /api/ai/summary", s.getAISummary)
+	mux.HandleFunc("DELETE /api/ai/summary", s.deleteAISummary)
 	mux.HandleFunc("GET /api/prs", s.prs)
 	mux.HandleFunc("GET /api/repos", s.reposHandler)
 	mux.HandleFunc("GET /api/search/prs", s.searchPRs)

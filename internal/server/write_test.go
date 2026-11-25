@@ -308,7 +308,7 @@ func TestSecurityAllowed(t *testing.T) {
 	rec := do(h, req{method: "OPTIONS", path: "/api/comments", origin: "http://localhost:5173", noHeader: true})
 	hd := rec.Header()
 	if rec.Code != 204 || hd.Get("Access-Control-Allow-Origin") != "http://localhost:5173" ||
-		hd.Get("Access-Control-Allow-Methods") != "GET, POST, OPTIONS" ||
+		hd.Get("Access-Control-Allow-Methods") != "GET, POST, DELETE, OPTIONS" ||
 		!strings.Contains(hd.Get("Access-Control-Allow-Headers"), "X-Breview") ||
 		!strings.Contains(hd.Get("Access-Control-Allow-Headers"), "Content-Type") {
 		t.Errorf("preflight: %d %v", rec.Code, hd)

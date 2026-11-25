@@ -122,6 +122,49 @@ Precedence: PR/repo argument, then `BREVIEW_REPO`, then the config file, then th
 State left by the former name (`review-machine`): on startup, if the `breview` cache or config directory does not exist
 and the old one does, the old directory is renamed (best effort, one log line).
 
+## AI summary
+
+An optional summary of a PR written by an agent CLI you already have and are signed in to: Claude Code (`claude`) or
+Codex (`codex`). breview holds no key and calls no model API. Nothing runs by itself: press `a` (or the **AI summary**
+button), pick a provider and confirm the one-time notice. The button is hidden when neither CLI is installed.
+
+The reviewer gets an overview, a risk level, things to check (linked to assets), a suggested review order (**Step through
+in this order** makes `j`/`k` follow it), questions for the author (**Start a comment with this** only fills the PR comment
+box, it never posts) and a list of what the model did not see. An asset's panel has **Explain this change**. Results are
+cached under the cache directory per PR head commit, provider and scope, so reopening is instant; **Regenerate** reruns.
+Works in local mode too.
+
+What is sent: the PR title, description, the lineage changes, each changed asset's metadata changes and diff (code
+before definition) and the other changed files, within a fixed budget (100 KB of content; one asset's code diff 8 KB, its
+definition 3 KB, another file 8 KB; a single-asset explanation allows 30 KB). Cut or dropped diffs carry an explicit marker
+in the prompt and are listed in the result. PR text is marked as untrusted data in the prompt; the CLI has no tools, so
+the worst a hostile PR can do is produce a wrong summary.
+
+How the CLI is run (in an empty temporary directory, prompt on stdin, killed on cancel or after 3 minutes):
+
+- `claude -p --output-format stream-json --tools "" --safe-mode --strict-mcp-config --permission-mode dontAsk ...`: no tools,
+  no CLAUDE.md, hooks, skills, plugins or MCP, no session saved.
+- `codex exec --json --sandbox read-only --ephemeral --ignore-user-config --ignore-rules ...` with the shell, code mode,
+  apps, plugins, memories, hooks and web search disabled and approvals set to never. Codex cannot be made fully tool-less, so
+  these are layers; its user-level `AGENTS.md` is still read.
+
+Settings (environment wins over `config.json`'s `"ai"` object):
+
+```json
+{"ai": {"provider": "claude", "claudeCmd": "/opt/bin/claude", "codexCmd": "", "claudeModel": "sonnet", "codexModel": "", "timeoutSeconds": 180}}
+```
+
+`BREVIEW_AI_PROVIDER`, `BREVIEW_AI_CLAUDE_CMD`, `BREVIEW_AI_CODEX_CMD`, `BREVIEW_AI_CLAUDE_MODEL`, `BREVIEW_AI_CODEX_MODEL`,
+`BREVIEW_AI_TIMEOUT`. Without a model setting the CLI uses its own default.
+
+Endpoints (POST and DELETE need the same guard headers as every write; none of them reaches GitHub):
+`GET /api/ai/providers` -> `{providers: [{id, name, command, available, version}], default}`;
+`POST /api/ai/summary` `{repo, number, scope: "pr"|"node", nodeId?, provider?, refresh?}` -> `{jobId, state, ...}` (joins a
+running job for the same PR head, scope, node and provider; answers from the cache unless `refresh`);
+`GET /api/ai/summary?jobId=` -> `{state: running|done|error|cancelled, partial?, result?, error?, startedAt, provider}`;
+`GET /api/ai/summary?repo=&number=&scope=&nodeId=&provider=` -> the running or cached job, or `{state: "none"}`, never
+starting anything; `DELETE /api/ai/summary?jobId=` kills the process. In local mode omit `repo` and `number`.
+
 ## How it works
 
 1. One `gh api repos/<owner>/<repo>/pulls/<n>` call loads the PR metadata and the base/head SHAs (it also serves as the
@@ -231,7 +274,7 @@ These endpoints act as the authenticated `gh` user, so any web page open in your
 - An `Origin` header, when present, must be the server's own origin or `http://localhost:5173` / `http://127.0.0.1:5173`
   (the Vite dev server); otherwise 403. This applies to GETs as well.
 - Every non-GET request needs `X-Breview: 1` (403) and `Content-Type: application/json` (415). The custom header forces
-  a CORS preflight, which only the dev origins pass: CORS allows `GET, POST, OPTIONS` and the `Content-Type` and
+  a CORS preflight, which only the dev origins pass: CORS allows `GET, POST, DELETE, OPTIONS` and the `Content-Type` and
   `X-Breview` headers for those two origins only.
 
 In local mode `/api/review`, `/api/status` and `/api/file` take no `repo`/`number`, and `/api/prs`, `/api/repos`, `/api/search/prs` and `/api/conversation` return 400.
