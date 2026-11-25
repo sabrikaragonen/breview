@@ -35,6 +35,8 @@ type AssetCounts struct {
 type Summary struct {
 	Assets       AssetCounts `json:"assets"`
 	FilesChanged int         `json:"filesChanged"`
+	// Validation totals (additive; omitted when validation did not run).
+	Validation *ValidationSummary `json:"validation,omitempty"`
 }
 
 type Review struct {
@@ -44,6 +46,8 @@ type Review struct {
 	Nodes      []Node     `json:"nodes"`
 	Edges      []Edge     `json:"edges"`
 	OtherFiles []FileDiff `json:"otherFiles"`
+	// Validation is the `bruin validate` result (additive; omitted when it did not run).
+	Validation *Validation `json:"validation,omitempty"`
 }
 
 type ParseErrors struct {
@@ -73,6 +77,8 @@ type Node struct {
 	Changes    *AssetChanges `json:"changes,omitempty"`
 	Before     *AssetInfo    `json:"before,omitempty"`
 	After      *AssetInfo    `json:"after,omitempty"`
+	// Issues are the validation counts of this asset (additive).
+	Issues *NodeIssues `json:"issues,omitempty"`
 }
 
 type AssetInfo struct {

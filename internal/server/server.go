@@ -85,6 +85,7 @@ type Options struct {
 	// can show it immediately while a fresh one loads.
 	ReposCacheFile string
 	SearchPRs      PRSearcher
+	Checks         ChecksFetcher  // serves /api/checks (PR mode), cached 20 s
 	Viewer         ViewerFetcher  // resolved lazily, once, for /api/config
 	Host           string         // extra allowed Host name (the --host value); loopback names are always allowed
 	Port           int            // the port the server listens on; non-zero enables the Host port check
@@ -118,6 +119,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /api/review", s.review)
 	mux.HandleFunc("GET /api/conversation", s.conversation)
 	mux.HandleFunc("GET /api/status", s.status)
+	mux.HandleFunc("GET /api/checks", checksHandler(s, o.Checks))
 	mux.HandleFunc("GET /api/file", s.file)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 	if o.Static != nil {

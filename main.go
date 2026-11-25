@@ -208,6 +208,9 @@ func run() error {
 			return info.HeadSha, info, err
 		})
 		opts.ListPRs = github.ListPRs
+		opts.Checks = func(ctx context.Context, repo string, number int) (model.Checks, error) {
+			return github.GetChecks(ctx, github.RunGraphQL, repo, number)
+		}
 		opts.Conversation = func(ctx context.Context, repo string, number int) (model.Conversation, error) {
 			return github.GetConversation(ctx, github.RunGraphQL, repo, number)
 		}

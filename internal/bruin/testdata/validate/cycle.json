@@ -1,0 +1,18 @@
+[
+  {
+    "pipeline": "cyc",
+    "issues": {
+      "_pipeline": [
+        {
+          "asset": "_pipeline",
+          "description": "The pipeline has a cycle with dependencies, make sure there are no cyclic dependencies",
+          "context": [
+            "y ➜ x",
+            "x ➜ y"
+          ],
+          "severity": "critical"
+        }
+      ]
+    }
+  }
+]
