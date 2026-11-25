@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../api";
 import { clearDraft, readDraft, writeDraft } from "../lib/drafts";
 import { filesTabUrl, useCommenting } from "./CommentingContext";
+import { usePendingReview } from "./PendingReviewContext";
 
 interface Props {
   /** where the unsent text is kept (see `draftKey`) */
@@ -16,11 +17,16 @@ interface Props {
   onCancel?: () => void;
   /** Called after a successful post. */
   onDone?: () => void;
+  /** Keep the text for the pending review instead of posting it. Adds an "Add to review" button next to "Comment now". */
+  onAddToReview?: (body: string) => void;
 }
 
 /** Plain-text (GitHub-flavoured markdown) box with Comment / Cancel. Cmd/Ctrl+Enter posts, Esc cancels. */
-export function Composer({ draftKey, placeholder = "Leave a comment (Markdown is supported)", label, autoFocus = false, onSubmit, onCancel, onDone }: Props) {
+export function Composer({ draftKey, placeholder = "Leave a comment (Markdown is supported)", label, autoFocus = false, onSubmit, onCancel, onDone, onAddToReview }: Props) {
   const cm = useCommenting();
+  const pending = usePendingReview();
+  // once a pending review exists, adding to it is the default (Cmd/Ctrl+Enter); Cmd/Ctrl+Shift+Enter does the other one
+  const reviewFirst = onAddToReview !== undefined && (pending?.items.length ?? 0) > 0;
   const [text, setText] = useState(() => readDraft(draftKey));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; status: number } | null>(null);
@@ -65,6 +71,15 @@ export function Composer({ draftKey, placeholder = "Leave a comment (Markdown is
     }
   };
 
+  const addToReview = () => {
+    const body = text.trim();
+    if (!body || inFlight.current || !onAddToReview) return;
+    onAddToReview(body);
+    clearDraft(draftKey);
+    setText("");
+    onDone?.();
+  };
+
   const cancel = () => {
     if (inFlight.current) return;
     if (!empty && !window.confirm("Discard this comment?")) return;
@@ -94,7 +109,8 @@ export function Composer({ draftKey, placeholder = "Leave a comment (Markdown is
           if (e.nativeEvent.isComposing) return;
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();
-            void submit();
+            if (onAddToReview && reviewFirst !== e.shiftKey) addToReview();
+            else void submit();
           } else if (e.key === "Escape") {
             // handled here: the app-wide Esc would close the panel or drawer behind the box
             e.preventDefault();
@@ -121,9 +137,32 @@ export function Composer({ draftKey, placeholder = "Leave a comment (Markdown is
             Cancel
           </button>
         )}
-        <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy || empty} title="Comment (Cmd/Ctrl+Enter)">
-          {busy ? "Posting…" : "Comment"}
-        </button>
+        {onAddToReview ? (
+          <>
+            <button
+              type="button"
+              className={`btn${reviewFirst ? "" : " primary"}`}
+              onClick={() => void submit()}
+              disabled={busy || empty}
+              title={`Post this comment on GitHub now (${reviewFirst ? "Cmd/Ctrl+Shift+Enter" : "Cmd/Ctrl+Enter"})`}
+            >
+              {busy ? "Posting…" : "Comment now"}
+            </button>
+            <button
+              type="button"
+              className={`btn${reviewFirst ? " primary" : ""}`}
+              onClick={addToReview}
+              disabled={busy || empty}
+              title={`Keep it in your pending review, submitted together later (${reviewFirst ? "Cmd/Ctrl+Enter" : "Cmd/Ctrl+Shift+Enter"})`}
+            >
+              Add to review
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy || empty} title="Comment (Cmd/Ctrl+Enter)">
+            {busy ? "Posting…" : "Comment"}
+          </button>
+        )}
       </div>
     </div>
   );

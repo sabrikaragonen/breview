@@ -25,6 +25,8 @@ export interface Commenting {
   postComment: (body: string) => Promise<void>;
   postThread: (target: { path: string; line: number; side: "LEFT" | "RIGHT" }, body: string) => Promise<void>;
   postReply: (threadId: string, body: string) => Promise<void>;
+  /** shows a toast (the same one the writes use) */
+  notify: (toast: { tone: "ok" | "error"; text: string; link?: { href: string; label: string } }, ms?: number) => void;
   /** optimistic: flips at once, rolls back with a toast if GitHub refuses */
   setResolved: (threadId: string, resolved: boolean) => void;
 }

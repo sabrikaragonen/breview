@@ -231,6 +231,9 @@ func run() error {
 		opts.ResolveThread = func(ctx context.Context, _ string, _ int, threadID string, resolved bool) (model.ThreadResolution, error) {
 			return github.ResolveThread(ctx, gql, threadID, resolved)
 		}
+		opts.SubmitReview = func(ctx context.Context, repo string, n int, in model.ReviewSubmission) (model.ReviewResult, error) {
+			return github.SubmitReview(ctx, gql, repo, n, in)
+		}
 		opts.Viewer = func(ctx context.Context) (string, error) { return github.Viewer(ctx, gql) }
 	}
 

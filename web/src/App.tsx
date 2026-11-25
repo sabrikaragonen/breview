@@ -25,6 +25,12 @@ import { GraphToolbar } from "./components/GraphToolbar";
 import { DetailPanel } from "./components/DetailPanel";
 import { FileDetailPanel } from "./components/FileDetailPanel";
 import { ConversationDrawer } from "./components/ConversationDrawer";
+import { PendingReviewProvider } from "./components/PendingReviewProvider";
+import { usePendingReview } from "./components/PendingReviewContext";
+import { PendingCountsContext } from "./components/PendingBadge";
+import { ReviewDialog } from "./components/ReviewDialog";
+import { pendingByCard, pendingCounts } from "./lib/pendingGroups";
+import { viewerReviewLabel } from "./lib/reviewEdit";
 import { FilesDrawer, FilesList, filesCount, type FilesContent } from "./components/FilesDrawer";
 
 type ConfigState = { phase: "loading" } | { phase: "error"; message: string } | { phase: "ready"; config: AppConfig };
@@ -128,7 +134,9 @@ function ReviewScreen({ pr, origin = null, viewer, theme, navigate }: { pr: PRRe
   return (
     <ReviewRefContext.Provider value={pr}>
       <CommentingProvider key={key} pr={pr} conversation={conversation} viewer={viewer} prUrl={state.result.review.pr.url}>
-        <Workspace review={state.result.review} banner={state.result.mock ? state.result.mockReason ?? mockReason() : undefined} theme={theme} nav={nav} conversation={conversation} />
+        <PendingReviewProvider key={key} review={state.result.review} conversation={conversation}>
+          <Workspace review={state.result.review} banner={state.result.mock ? state.result.mockReason ?? mockReason() : undefined} theme={theme} nav={nav} conversation={conversation} />
+        </PendingReviewProvider>
       </CommentingProvider>
       {notice && <div className="toast" role="status">{notice}</div>}
     </ReviewRefContext.Provider>
@@ -144,6 +152,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
   const [selectedId, setSelectedId] = useHashSelection();
   const [filesOpen, setFilesOpen] = useState(false);
   const [convOpen, setConvOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [focus, setFocus] = useState<FocusRequest | null>(null);
   const [panelWidth, setPanelWidth] = useState(() => {
@@ -209,6 +218,11 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
     for (const [id, list] of fileThreads) m.set(id, { open: list.filter((t) => !t.isResolved).length, total: list.length });
     return m;
   }, [threadCounts, fileThreads]);
+
+  // comments of the pending review, per card: badges, and where a click in the review dialog goes
+  const pendingReview = usePendingReview();
+  const pendingGroups = useMemo(() => pendingByCard(pendingReview?.items ?? [], review.nodes, classified.all), [pendingReview?.items, review, classified]);
+  const pendingBadgeCounts = useMemo(() => pendingCounts(pendingGroups), [pendingGroups]);
 
   const changedIds = useMemo(() => [...order, ...classified.all.map((f) => f.id)], [order, classified]);
   const reviewedCount = useMemo(() => changedIds.filter((id) => viewed.has(id)).length, [changedIds, viewed]);
@@ -288,6 +302,16 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
     [setSelectedId, byId, visible, pipelineId, focusNode, revealFile],
   );
 
+  const jumpToPending = useCallback(
+    (commentId: string, path: string) => {
+      const card = [...pendingGroups].find(([, list]) => list.some((i) => i.comment.id === commentId && i.comment.path === path));
+      setReviewOpen(false);
+      if (card) select(card[0], { focus: true });
+      pendingReview?.revealPending(commentId);
+    },
+    [pendingGroups, select, pendingReview],
+  );
+
   const expand = useCallback((id: string) => setExpanded((prev) => new Set(prev).add(id)), []);
   const changeMode = (m: ScopeMode) => {
     setMode(m);
@@ -314,7 +338,8 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
       const t = e.target as HTMLElement | null;
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
       if (e.key === "Escape") {
-        if (switcherOpen) setSwitcherOpen(false);
+        if (reviewOpen) setReviewOpen(false);
+        else if (switcherOpen) setSwitcherOpen(false);
         else if (convOpen) setConvOpen(false);
         else if (filesOpen) setFilesOpen(false);
         else if (selectedId) setSelectedId(null);
@@ -327,6 +352,9 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
         e.preventDefault();
         setFilesOpen(false);
         setConvOpen((v) => !v);
+      } else if (e.key === "r" && pendingReview) {
+        e.preventDefault();
+        setReviewOpen(true);
       } else if (e.key === "o" && nav) {
         e.preventDefault();
         setSwitcherOpen((v) => !v);
@@ -337,7 +365,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, filesOpen, convOpen, conversation, selectedId, setSelectedId, switcherOpen, nav]);
+  }, [step, filesOpen, convOpen, conversation, selectedId, setSelectedId, switcherOpen, nav, reviewOpen, pendingReview]);
 
   // keep focus on a freshly deep-linked node
   const didInitialFocus = useRef(false);
@@ -376,6 +404,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
   const whyAncestors = useMemo(() => (selected && selected.impacted ? changedAncestors(selected.id, review.nodes, review.edges, adj) : []), [selected, review, adj]);
 
   return (
+    <PendingCountsContext.Provider value={pendingBadgeCounts}>
     <div className="app">
       <TopBar
         review={review}
@@ -386,6 +415,13 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
         filesCount={filesCount(filesContent)}
         conversation={conversation && { count: convData ? conversationBadge(convData) : null, onOpen: () => { setFilesOpen(false); setConvOpen(true); } }}
         onOpenFiles={() => { setConvOpen(false); setFilesOpen(true); }}
+        submitReview={
+          pendingReview && {
+            pending: pendingReview.items.length,
+            onOpen: () => setReviewOpen(true),
+            latest: pendingReview.latest && viewerReviewLabel(pendingReview.latest.state) ? { label: viewerReviewLabel(pendingReview.latest.state) ?? "", url: pendingReview.latest.url } : null,
+          }
+        }
         theme={theme.pref}
         onTheme={theme.cycle}
         nav={
@@ -466,7 +502,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
                   onSelect={(id) => select(id)}
                   onExpand={expand}
                 />
-                <div className="kbd-hint muted small">j/k step through changes · / search{conversation ? " · c conversation" : ""}{nav ? " · o switch PR" : ""} · Esc close</div>
+                <div className="kbd-hint muted small">j/k step through changes · / search{conversation ? " · c conversation" : ""}{pendingReview ? " · r review" : ""}{nav ? " · o switch PR" : ""} · Esc close</div>
               </div>
             </>
           )}
@@ -531,6 +567,10 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
         />
       )}
       {filesOpen && <FilesDrawer content={filesContent} onClose={() => setFilesOpen(false)} />}
+      {reviewOpen && pendingReview && (
+        <ReviewDialog pr={{ repo: review.pr.repo, number: review.pr.number }} prUrl={review.pr.url} reviewed={reviewedCount} total={changedIds.length} onJump={jumpToPending} onClose={() => setReviewOpen(false)} />
+      )}
     </div>
+    </PendingCountsContext.Provider>
   );
 }

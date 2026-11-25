@@ -234,4 +234,8 @@ export interface Conversation {
   comments: Comment[];
   threads: Thread[];
   truncated: boolean;
+  /** the signed-in user wrote the PR: GitHub refuses their approval or change request (additive; older backends omit it) */
+  viewerDidAuthor?: boolean;
+  /** the signed-in user's latest submitted review of the PR, if any (additive) */
+  viewerLatestReview?: { state: ReviewVerdict; submittedAt: string; url: string };
 }

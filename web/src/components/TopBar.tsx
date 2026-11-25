@@ -26,6 +26,8 @@ interface Props {
   /** null when there is no conversation (local mode) or it is not loaded: the button is hidden */
   conversation: { count: number | null; onOpen: () => void } | null;
   onOpenFiles: () => void;
+  /** null in local mode or while the conversation is not loaded: no review button */
+  submitReview?: { pending: number; onOpen: () => void; latest: { label: string; url: string } | null } | null;
   theme: ThemePref;
   onTheme: () => void;
   nav: TopBarNav | null;
@@ -33,7 +35,7 @@ interface Props {
 
 const THEME_ICON: Record<ThemePref, string> = { system: "◐", light: "☀", dark: "☾" };
 
-export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesCount, conversation, onOpenFiles, theme, onTheme, nav }: Props) {
+export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesCount, conversation, onOpenFiles, submitReview, theme, onTheme, nav }: Props) {
   const { pr, summary } = review;
   const a = summary.assets;
   const pct = total ? Math.round((reviewed / total) * 100) : 0;
@@ -86,6 +88,18 @@ export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesC
         <button type="button" className="btn" onClick={onOpenFiles}>
           Files{filesCount > 0 && <span className="count">{filesCount}</span>}
         </button>
+        {submitReview && (
+          <>
+            {submitReview.latest && (
+              <a className="chip chip-review" href={submitReview.latest.url} target="_blank" rel="noreferrer" title="Your latest review on GitHub">
+                {submitReview.latest.label}
+              </a>
+            )}
+            <button type="button" className="btn primary" onClick={submitReview.onOpen} title="Finish your review: comment, approve or request changes (r)">
+              Review{submitReview.pending > 0 && <span className="count on-primary">{submitReview.pending}</span>}
+            </button>
+          </>
+        )}
         {nav && (
           <button type="button" className="btn icon" onClick={nav.onRefresh} title="Reload this review from GitHub" aria-label="Reload review">
             ↻

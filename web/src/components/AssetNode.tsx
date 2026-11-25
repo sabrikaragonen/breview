@@ -4,6 +4,7 @@ import type { AssetNode as AssetNodeModel } from "../types";
 import { middleTruncate, STATUS_ICON, STATUS_LABEL } from "../lib/format";
 import type { ChangedFile } from "../lib/files";
 import { FileIcon } from "./icons";
+import { PendingBadge } from "./PendingBadge";
 
 export interface AssetNodeData extends Record<string, unknown> {
   asset: AssetNodeModel;
@@ -132,6 +133,7 @@ function AssetNodeView({ data, selected }: NodeProps<AssetFlowNode>) {
         </button>
       )}
       <ThreadBadge threads={threads} />
+      <PendingBadge id={n.id} />
       <Handle type="source" position={Position.Right} className="rf-handle" isConnectable={false} />
     </div>
   );
@@ -169,6 +171,7 @@ function GroupView({ data }: NodeProps<GroupFlowNode>) {
             </span>
             {def.viewed && <span className="viewed-mark" title="Viewed" aria-label="Viewed">✓</span>}
             <ThreadBadge threads={def.threads} />
+            <PendingBadge id={def.file.id} />
           </button>
         )}
       </div>

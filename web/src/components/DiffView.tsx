@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { html as diffHtml } from "diff2html";
 import "diff2html/bundles/css/diff2html.min.css";
 import type { DiffSection, FileDiff, Thread } from "../types";
+import type { PendingItem } from "../lib/pendingReview";
 import { languageFor } from "../lib/format";
 import { highlightDiffDom } from "../lib/highlight";
 import { useStoredState } from "../hooks/storage";
@@ -11,6 +12,8 @@ import { buildLineMap, type LineMap } from "../lib/sectionLines";
 import { draftKey } from "../lib/drafts";
 import { useCommenting } from "./CommentingContext";
 import { Composer } from "./Composer";
+import { PendingCard } from "./PendingCard";
+import { usePendingReview } from "./PendingReviewContext";
 
 export type DiffFormat = "line-by-line" | "side-by-side";
 const isFormat = (v: unknown): v is DiffFormat => v === "line-by-line" || v === "side-by-side";
@@ -97,6 +100,37 @@ function syncMarkers(root: HTMLElement, threads: readonly Thread[], map: LineMap
   }
 }
 
+const PENDING_BUBBLE =
+  '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.4 1.8"><path d="M1.75 1.75h12.5v8.5H8.06l-2.9 2.9V10.25H1.75Z"/></svg>';
+
+/** A dashed marker in the gutter of every row that has a comment of the pending review. */
+function syncPendingMarkers(root: HTMLElement, items: readonly PendingItem[], map: LineMap | null): void {
+  root.querySelectorAll(".cmt-pend").forEach((m) => m.remove());
+  if (items.length === 0) return;
+  for (const tr of lineRows(root, map)) {
+    const target = commentTarget(tr, map);
+    const cell = tr.querySelector<HTMLElement>("td.d2h-code-linenumber, td.d2h-code-side-linenumber");
+    if (!target || !cell) continue;
+    const here = items.filter((i) => i.comment.line === target.line && i.comment.side === target.side);
+    if (here.length === 0) continue;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "cmt-pend";
+    b.dataset.pending = here[0]?.comment.id ?? "";
+    b.innerHTML = PENDING_BUBBLE;
+    b.title = `${here.length} pending review comment${here.length === 1 ? "" : "s"}: show`;
+    b.setAttribute("aria-label", `Show the pending comment on line ${target.line}`);
+    cell.append(b);
+  }
+}
+
+/** Inserts `el` after `row` and after any comment rows already under it, so cards keep the order they were inserted in. */
+function insertAfterCommentRows(row: Element, el: Element): void {
+  let at: Element = row;
+  while (at.nextElementSibling?.classList.contains("cmt-row")) at = at.nextElementSibling;
+  at.after(el);
+}
+
 /**
  * Inserts a full-width row under `row` for the composer to be portalled into. Side by side, the other table gets a spacer of the
  * same height so both halves stay aligned. Returns the host element and a cleanup.
@@ -111,7 +145,7 @@ function insertComposerRow(row: HTMLTableRowElement): { host: HTMLElement; remov
   host.className = "cmt-host";
   td.append(host);
   tr.append(td);
-  row.after(tr);
+  insertAfterCommentRows(row, tr);
 
   const scroller = row.closest<HTMLElement>(".d2h-file-side-diff, .d2h-file-diff");
   let spacer: HTMLTableRowElement | null = null;
@@ -127,7 +161,7 @@ function insertComposerRow(row: HTMLTableRowElement): { host: HTMLElement; remov
       spacerCell = document.createElement("td");
       spacerCell.colSpan = mate.children.length;
       spacer.append(spacerCell);
-      mate.after(spacer);
+      insertAfterCommentRows(mate, spacer);
     }
   }
   const measure = () => {
@@ -161,6 +195,14 @@ function PatchBody({ patch, fullPatch, path, lang, format, changed, binary = fal
   const fileThreads = useMemo(() => (allThreads ?? []).filter((t) => t.path === path && !t.isOutdated && t.line !== null), [allThreads, path]);
   const [open, setOpen] = useState<CommentTarget | null>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const pending = usePendingReview();
+  // outdated comments have no line to sit under: they are only listed in the panel and the review dialog
+  const filePending = useMemo(() => (pending?.items ?? []).filter((i) => i.comment.path === path && !i.status.outdated), [pending?.items, path]);
+  const pendingRef = useRef(filePending);
+  pendingRef.current = filePending;
+  // rows are rebuilt when a comment moves, appears or goes away, not when its text is edited
+  const pendingAnchors = filePending.map((i) => `${i.comment.id}:${i.comment.side}:${i.comment.line}`).join("|");
+  const [pendingSlots, setPendingSlots] = useState<{ id: string; host: HTMLElement }[]>([]);
 
   const rendered = useMemo(() => {
     if (binary || !patch || tooBig) return "";
@@ -178,6 +220,33 @@ function PatchBody({ patch, fullPatch, path, lang, format, changed, binary = fal
   useLayoutEffect(() => {
     if (ref.current && rendered && commentable) syncMarkers(ref.current, fileThreads, lineMap);
   }, [rendered, commentable, fileThreads, lineMap]);
+
+  useLayoutEffect(() => {
+    if (ref.current && rendered && commentable) syncPendingMarkers(ref.current, filePending, lineMap);
+  }, [rendered, commentable, filePending, lineMap]);
+
+  // the cards of the pending review, under their lines
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root || !rendered || !commentable || pendingRef.current.length === 0) return;
+    const rows = lineRows(root, lineMap).map((tr) => ({ tr, t: commentTarget(tr, lineMap) }));
+    const slots: { id: string; host: HTMLElement }[] = [];
+    const removers: (() => void)[] = [];
+    for (const { comment: c } of pendingRef.current) {
+      const hit = rows.find((r) => r.t !== null && r.t.line === c.line && r.t.side === c.side);
+      // a context line shows in both the query and the definition section of a split diff: the first one to get here owns the card
+      if (!hit || document.querySelector(`[data-pending-host="${c.id}"]`)) continue;
+      const { host, remove } = insertComposerRow(hit.tr);
+      host.dataset.pendingHost = c.id;
+      slots.push({ id: c.id, host });
+      removers.push(remove);
+    }
+    setPendingSlots(slots);
+    return () => {
+      removers.forEach((r) => r());
+      setPendingSlots([]);
+    };
+  }, [rendered, commentable, lineMap, pendingAnchors]);
 
   // the composer row under the line being commented on
   useLayoutEffect(() => {
@@ -216,6 +285,11 @@ function PatchBody({ patch, fullPatch, path, lang, format, changed, binary = fal
       cm.revealThread(marker.dataset.thread);
       return;
     }
+    const pend = e.target.closest<HTMLElement>(".cmt-pend");
+    if (pend?.dataset.pending) {
+      pending?.revealPending(pend.dataset.pending);
+      return;
+    }
     const add = e.target.closest(".cmt-add");
     const tr = add?.closest("tr");
     const target = tr ? commentTarget(tr, lineMap) : null;
@@ -234,11 +308,16 @@ function PatchBody({ patch, fullPatch, path, lang, format, changed, binary = fal
             label={`Comment on ${open.side === "LEFT" ? "removed " : ""}line ${open.line} of ${path.split("/").pop()}`}
             autoFocus
             onSubmit={(body) => cm.postThread({ path, line: open.line, side: open.side }, body)}
+            onAddToReview={pending ? (body) => pending.add({ path, line: open.line, side: open.side }, body) : undefined}
             onCancel={() => setOpen(null)}
             onDone={() => setOpen(null)}
           />,
           slot,
         )}
+      {pendingSlots.map(({ id, host }) => {
+        const item = filePending.find((i) => i.comment.id === id);
+        return item ? createPortal(<PendingCard key={id} item={item} variant="diff" />, host) : null;
+      })}
     </>
   );
 }

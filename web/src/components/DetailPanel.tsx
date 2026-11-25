@@ -5,7 +5,7 @@ import { ChangeSummary } from "./ChangeSummary";
 import { DiffView, FormatToggle, SplitToggle, hasSections, useDiffFormat, useSplitSections } from "./DiffView";
 import { FileViewer } from "./FileViewer";
 import { visualKind } from "./AssetNode";
-import { ThreadList } from "./ThreadCard";
+import { ReviewComments } from "./ReviewComments";
 
 interface Props {
   node: AssetNode;
@@ -60,6 +60,7 @@ export function DetailPanel(p: Props) {
   };
 
   const hasDiff = n.files.length > 0;
+  const commentPaths = [...(n.path ? [n.path] : []), ...n.files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]))];
   const fileSide = n.status === "removed" ? "base" : "head";
 
   return (
@@ -102,15 +103,7 @@ export function DetailPanel(p: Props) {
 
         <ChangeSummary node={n} onSelect={p.onSelect} knownIds={new Set(p.byId.keys())} />
 
-        {p.threads.length > 0 && (
-          <div>
-            <div className="sec-head">
-              <h4>Comments <span className="count">{p.threads.length}</span></h4>
-              {p.threads.some((t) => t.isResolved) && <span className="muted small">{p.threads.filter((t) => t.isResolved).length} resolved</span>}
-            </div>
-            <ThreadList threads={p.threads} showPath={new Set(p.threads.map((t) => t.path)).size > 1} />
-          </div>
-        )}
+        <ReviewComments threads={p.threads} paths={commentPaths} />
 
         {hasDiff ? (
           <div>

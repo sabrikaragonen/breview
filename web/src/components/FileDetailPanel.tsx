@@ -4,7 +4,7 @@ import { baseName, fileLabel, githubFileUrl, type ChangedFile } from "../lib/fil
 import { STATUS_LABEL } from "../lib/format";
 import { DiffView, FormatToggle, useDiffFormat } from "./DiffView";
 import { fileKind } from "./FileNode";
-import { ThreadList } from "./ThreadCard";
+import { ReviewComments } from "./ReviewComments";
 
 interface Props {
   item: ChangedFile;
@@ -20,6 +20,7 @@ interface Props {
 /** The right-hand panel for a changed file that is not an asset: header, the diff, its review threads. */
 export function FileDetailPanel({ item, prUrl, threads, viewed, onToggleViewed, onClose, onToggleWide }: Props) {
   const f = item.file;
+  const commentPaths = f.oldPath ? [item.path, f.oldPath] : [item.path];
   const kind = fileKind(item);
   const [format, setFormat] = useDiffFormat();
   const [copied, setCopied] = useState(false);
@@ -99,15 +100,7 @@ export function FileDetailPanel({ item, prUrl, threads, viewed, onToggleViewed, 
           )}
         </div>
 
-        {threads.length > 0 && (
-          <div>
-            <div className="sec-head">
-              <h4>Comments <span className="count">{threads.length}</span></h4>
-              {threads.some((t) => t.isResolved) && <span className="muted small">{threads.filter((t) => t.isResolved).length} resolved</span>}
-            </div>
-            <ThreadList threads={threads} showPath={new Set(threads.map((t) => t.path)).size > 1} />
-          </div>
-        )}
+        <ReviewComments threads={threads} paths={commentPaths} />
       </div>
     </div>
   );

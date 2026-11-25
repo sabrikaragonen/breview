@@ -5,6 +5,7 @@ import { baseName, parentDir } from "../lib/files";
 import { middleTruncate, STATUS_ICON, STATUS_LABEL } from "../lib/format";
 import type { LaidSection } from "../lib/fileLayout";
 import { ThreadBadge } from "./AssetNode";
+import { PendingBadge } from "./PendingBadge";
 import { ChevronIcon, FileIcon } from "./icons";
 
 export interface FileNodeData extends Record<string, unknown> {
@@ -78,6 +79,7 @@ function FileView({ data, selected }: NodeProps<FileFlowNode>) {
         )}
       </span>
       <ThreadBadge threads={threads} />
+      <PendingBadge id={c.id} />
     </button>
   );
 }

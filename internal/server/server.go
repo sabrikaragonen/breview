@@ -79,6 +79,7 @@ type Options struct {
 	AddThread     ThreadAdder
 	ReplyThread   ThreadReplier
 	ResolveThread ThreadResolver
+	SubmitReview  ReviewSubmitter
 	// Repos serves /api/repos (cached 5 min); SearchPRs serves /api/search/prs (cached 30 s). PR mode only.
 	Repos RepoFetcher
 	// ReposCacheFile, when set, persists the repository list so the next start
@@ -112,6 +113,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("POST /api/threads", s.postThread)
 	mux.HandleFunc("POST /api/threads/reply", s.postReply)
 	mux.HandleFunc("POST /api/threads/resolve", s.postResolve)
+	mux.HandleFunc("POST /api/review/submit", s.postReview)
 	mux.HandleFunc("GET /api/prs", s.prs)
 	mux.HandleFunc("GET /api/repos", s.reposHandler)
 	mux.HandleFunc("GET /api/search/prs", s.searchPRs)
@@ -268,7 +270,7 @@ func (s *srv) conversation(w http.ResponseWriter, r *http.Request) {
 		e, ok := s.convs[key]
 		s.mu.Unlock()
 		if ok && time.Since(e.at) < ttl {
-			writeJSON(w, http.StatusOK, e.conv)
+			writeJSON(w, http.StatusOK, s.forViewer(r, e.conv))
 			return
 		}
 	}
@@ -287,7 +289,7 @@ func (s *srv) conversation(w http.ResponseWriter, r *http.Request) {
 		s.convs[key] = convEntry{conv: conv, at: time.Now()}
 	}
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, conv)
+	writeJSON(w, http.StatusOK, s.forViewer(r, conv))
 }
 
 func (s *srv) status(w http.ResponseWriter, r *http.Request) {
