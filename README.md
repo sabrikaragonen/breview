@@ -160,6 +160,23 @@ base file. A section is only present if it has added/removed lines, and the sect
 `patch` of the file itself is unchanged. For new/deleted files the headers are kept, so a single section is not a
 self-consistent file creation/deletion.
 
+### Since your last review
+
+Every asset node and file carries `fingerprint` (a 16-hex hash). For a file it covers path, old path, status and the
+changed lines of its patch only: `index` lines, hunk offsets, function context and unchanged context lines are left out,
+so a new commit that does not touch the item, or a rebase that only moves it, keeps the fingerprint. An asset adds its
+structured metadata changes; an unchanged but impacted asset hashes the ids of its changed ancestors; external and
+unaffected nodes have none. The UI stores `itemId -> {fingerprint, viewedAt, headSha}` per `repo#PR` in localStorage
+(`breview:viewed2:`), so an item is *viewed* while its fingerprint matches, *updated* when it changed after being
+viewed, and *new* otherwise. A visit (`breview:visit:`: head and every fingerprint) is recorded once the review has
+been open and visible for 5 s, which is what the "changed since your last visit" banner and filter compare with.
+
+`GET /api/interdiff?repo=&number=&path=&from=<sha>[&to=<sha>]` returns the `FileDiff` of one file between `from` and the
+review's head (`to` is optional and must be the head); `GET /api/commits?repo=&number=&from=<sha>` returns
+`[{sha, shortSha, message, author, committedAt}]` oldest first (at most 200). Both are read-only git. `from` must be a
+hex SHA that exists in the local clone (404, `code: "commit_not_found"`) and be an ancestor of the head (409,
+`code: "history_rewritten"`); paths are validated like `/api/file`. The UI then shows the full diff.
+
 ## HTTP API
 
 All errors are JSON `{"error": "..."}` with a 4xx/5xx status. `repo` must match `owner/repo`.

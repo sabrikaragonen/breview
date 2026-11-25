@@ -31,6 +31,8 @@ interface Props {
   visibleCount: number;
   onPick: (id: string) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
+  /** the All / Unreviewed / Updated filter (and its status text) */
+  itemFilter?: React.ReactNode;
 }
 
 export function GraphToolbar(p: Props) {
@@ -105,6 +107,7 @@ export function GraphToolbar(p: Props) {
           Files
         </button>
       )}
+      {p.itemFilter}
       <span className="muted small nodecount">{p.visibleCount} shown</span>
       <div className="search">
         <input
