@@ -155,3 +155,87 @@ func TestTruncateLines(t *testing.T) {
 		t.Errorf("must cut on a rune boundary: %d bytes", len(cut))
 	}
 }
+
+func newReviewData() model.Review {
+	rev := sampleReview()
+	orders := "n_orders"
+	rev.Validation = &model.Validation{Pipelines: []model.PipelineValidation{{PipelineID: "p1", Issues: []model.Issue{
+		{Severity: "warning", Rule: "description-must-exist", Message: "old warning", NodeID: &orders, IsNew: false},
+		{Severity: "error", Rule: "valid-column-type", Message: "bad type on revenue", NodeID: &orders, IsNew: true},
+		{Severity: "error", Rule: "pipeline-name", Message: "pipeline level problem", IsNew: true},
+	}}}}
+	rev.ColumnImpacts = []model.ColumnImpact{{NodeID: "n_orders", Column: "total", Change: "removed", Affected: []model.ColumnAffected{{NodeID: "n_rev", Columns: []string{"total"}, Direct: true}}, Unverified: []string{"n_raw"}}}
+	rev.Nodes[0].Breaking = &model.Breaking{Reasons: []model.BreakingReason{{FromNodeID: "n_cust", Column: "id", Change: "type-changed"}}}
+	rev.Nodes[0].DocIssues = []model.DocIssue{{Column: "revenue", Kind: "missing-description", Severity: "warning"}}
+	rev.Nodes[2].RenderedOnly = true
+	rev.Nodes[2].Path = "pipelines/sales/assets/revenue.sql"
+	rev.Nodes[2].Rendered = &model.Rendered{Status: model.RenderedChanged, Patch: "@@ -1 +1 @@\n-select 1 -- rendered\n+select 2 -- rendered\n", Additions: 1, Deletions: 1, Causes: []string{"macros/fx.sql"}}
+	return rev
+}
+
+func TestBuildPRUsesReviewData(t *testing.T) {
+	p := BuildPR(newReviewData(), "nn", DefaultLimits)
+	data := between(t, p.Text, "nn")
+	for _, want := range []string{
+		"Validation (bruin validate): 2 new errors, 0 new warnings, 0 pre-existing errors, 1 pre-existing warnings",
+		"NEW error [pipeline-name]: pipeline level problem",
+		"validation NEW error [valid-column-type]: bad type on revenue",
+		"validation pre-existing warning [description-must-exist]: old warning",
+		"uses column id of sales.customers which was type-changed",
+		"documentation warning: column revenue missing-description",
+		"Column changes that downstream assets may depend on:",
+		"sales.orders: column total removed; used by sales.revenue; 1 downstream assets could not be checked",
+		"Source unchanged but rendered query changed: sales.revenue",
+		"Source unchanged; the rendered query changed because of: macros/fx.sql",
+		"Diff (rendered query: the source file did not change) of pipelines/sales/assets/revenue.sql",
+		"+select 2 -- rendered",
+	} {
+		if !strings.Contains(data, want) {
+			t.Errorf("prompt lacks %q", want)
+		}
+	}
+	if strings.Index(data, "NEW error [valid-column-type]") > strings.Index(data, "pre-existing warning [description-must-exist]") {
+		t.Error("new issues must be listed before pre-existing ones")
+	}
+	if !strings.Contains(data, "id: n_rev") {
+		t.Error("a rendered-only asset is a changed asset and needs its id")
+	}
+}
+
+func TestBuildPRNewDataStaysWithinBudget(t *testing.T) {
+	rev := newReviewData()
+	orders := "n_orders"
+	for i := 0; i < 60; i++ {
+		rev.Validation.Pipelines[0].Issues = append(rev.Validation.Pipelines[0].Issues, model.Issue{Severity: "warning", Rule: "r", Message: strings.Repeat("m", 500), NodeID: &orders, IsNew: true})
+		rev.ColumnImpacts = append(rev.ColumnImpacts, model.ColumnImpact{NodeID: "n_orders", Column: "c", Change: "removed"})
+	}
+	p := BuildPR(rev, "nn", DefaultLimits)
+	data := between(t, p.Text, "nn")
+	if len(data) > DefaultLimits.Total+5_000 {
+		t.Errorf("prompt data is %d bytes", len(data))
+	}
+	joined := strings.Join(p.Omitted, "\n")
+	if !strings.Contains(joined, "findings of sales.orders not listed") || !strings.Contains(joined, "column impacts not listed") {
+		t.Errorf("omissions should say what was not listed: %v", p.Omitted)
+	}
+}
+
+func TestBuildPRWithoutNewData(t *testing.T) {
+	// an older cached review has none of the optional fields
+	data := between(t, BuildPR(sampleReview(), "nn", DefaultLimits).Text, "nn")
+	for _, no := range []string{"Validation (", "Column changes", "Findings:", "rendered query"} {
+		if strings.Contains(data, no) {
+			t.Errorf("unexpected %q without that data", no)
+		}
+	}
+}
+
+func TestBuildNodeShowsRenderedOnlyDiff(t *testing.T) {
+	p, err := BuildNode(newReviewData(), "n_rev", "nn", NodeLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(p.Text, "+select 2 -- rendered") {
+		t.Error("rendered diff missing from the node prompt")
+	}
+}

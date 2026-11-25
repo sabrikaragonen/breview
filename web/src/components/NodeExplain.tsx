@@ -77,7 +77,7 @@ function Explain({ node, onSelect, ai }: { node: AssetNode; onSelect: (id: strin
           {state.result.questions.length > 0 && (
             <>
               <h4>Questions</h4>
-              <Questions questions={state.result.questions} name={ai.nodeName} onSelect={onSelect} onComment={ai.canComment ? ai.startComment : null} />
+              <Questions questions={state.result.questions} name={ai.nodeName} onSelect={onSelect} onComment={ai.canComment ? ai.startComment : null} onReview={ai.canReview ? ai.startReviewSummary : null} />
             </>
           )}
           {state.result.omitted.length > 0 && <p className="muted small">Not seen by the model: {state.result.omitted.join("; ")}</p>}

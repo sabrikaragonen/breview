@@ -139,12 +139,17 @@ func (v *viewerCache) get(ctx context.Context, timeout time.Duration) string {
 type configResponse struct {
 	Config
 	Viewer string `json:"viewer"`
+	// Update is the cached release check (additive; absent when disabled or a development build).
+	Update *model.UpdateInfo `json:"update,omitempty"`
 }
 
 func (s *srv) config(w http.ResponseWriter, r *http.Request) {
 	resp := configResponse{Config: s.o.Config}
 	if !s.o.Config.Local {
 		resp.Viewer = s.viewer.get(r.Context(), viewerWait)
+	}
+	if s.o.Update != nil {
+		resp.Update = s.o.Update.Info()
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

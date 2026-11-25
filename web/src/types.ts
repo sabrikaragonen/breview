@@ -1,3 +1,7 @@
+import type { NodeColumns, ReviewColumns } from "./types/columns";
+import type { Rendered } from "./types/rendered";
+import type { NodeIssues, Validation, ValidationSummary } from "./types/validation";
+
 export type Status = "added" | "removed" | "modified" | "unchanged";
 
 export interface PRInfo {
@@ -16,8 +20,9 @@ export interface PRInfo {
 }
 
 export interface Summary {
-  assets: { added: number; removed: number; modified: number; impacted: number };
+  assets: { added: number; removed: number; modified: number; impacted: number; renderedOnly?: number };
   filesChanged: number;
+  validation?: ValidationSummary;
 }
 
 export interface FileDiff {
@@ -30,6 +35,8 @@ export interface FileDiff {
   deletions: number;
   /** Only for asset files with an embedded @bruin block: order is code first, then definition; a section is present only if it has changes. */
   sections?: DiffSection[];
+  /** short hash of the change that stays the same while this item's diff does (absent in reviews cached by older versions) */
+  fingerprint?: string;
 }
 
 export interface DiffSection {
@@ -83,7 +90,7 @@ export interface AssetChanges {
   upstreams: { added: string[]; removed: string[] };
 }
 
-export interface AssetNode {
+export interface AssetNode extends NodeColumns {
   id: string;
   name: string;
   pipelineId: string | null;
@@ -96,6 +103,14 @@ export interface AssetNode {
   changes?: AssetChanges;
   before?: AssetInfo;
   after?: AssetInfo;
+  /** rendered-SQL diff; absent for older cached reviews and for assets that needed no rendering */
+  rendered?: Rendered;
+  /** the asset file did not change (status stays "unchanged") but its rendered query did */
+  renderedOnly?: boolean;
+  /** `bruin validate` counts for this asset */
+  issues?: NodeIssues;
+  /** changed and impacted assets only; see FileDiff.fingerprint */
+  fingerprint?: string;
 }
 
 export interface Edge {
@@ -105,13 +120,14 @@ export interface Edge {
   status: "added" | "removed" | "unchanged";
 }
 
-export interface Review {
+export interface Review extends ReviewColumns {
   pr: PRInfo;
   summary: Summary;
   pipelines: Pipeline[];
   nodes: AssetNode[];
   edges: Edge[];
   otherFiles: FileDiff[];
+  validation?: Validation;
 }
 
 export type ScopeMode = "neighbours" | "changed" | "full";
@@ -234,4 +250,8 @@ export interface Conversation {
   comments: Comment[];
   threads: Thread[];
   truncated: boolean;
+  /** the signed-in user wrote the PR: GitHub refuses their approval or change request (additive; older backends omit it) */
+  viewerDidAuthor?: boolean;
+  /** the signed-in user's latest submitted review of the PR, if any (additive) */
+  viewerLatestReview?: { state: ReviewVerdict; submittedAt: string; url: string };
 }

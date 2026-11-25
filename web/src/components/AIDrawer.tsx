@@ -84,7 +84,7 @@ function Result({ ai, result, onGoToNode }: { ai: AIControls; result: AISummary;
           <h4>
             Questions for the author <span className="count">{result.questions.length}</span>
           </h4>
-          <Questions questions={result.questions} name={ai.nodeName} onSelect={onGoToNode} onComment={ai.canComment ? ai.startComment : null} />
+          <Questions questions={result.questions} name={ai.nodeName} onSelect={onGoToNode} onComment={ai.canComment ? ai.startComment : null} onReview={ai.canReview ? ai.startReviewSummary : null} />
         </section>
       )}
       {warn && (

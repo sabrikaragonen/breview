@@ -125,6 +125,16 @@ outer:
 // ParseDefs parses the pipelines whose definition files (repo-relative) are
 // given, under root, with a bounded worker pool.
 func ParseDefs(ctx context.Context, root string, defs []string, workers int) ([]Result, error) {
+	return parseDefs(ctx, root, defs, workers)
+}
+
+// ParseColumnDefs is ParseDefs with `--column-lineage`: the assets then carry
+// per-column upstream references (see Asset.ColumnLineage).
+func ParseColumnDefs(ctx context.Context, root string, defs []string, workers int) ([]Result, error) {
+	return parseDefs(ctx, root, defs, workers, "--column-lineage")
+}
+
+func parseDefs(ctx context.Context, root string, defs []string, workers int, extra ...string) ([]Result, error) {
 	bin, err := Binary()
 	if err != nil {
 		return nil, err
@@ -147,7 +157,7 @@ func ParseDefs(ctx context.Context, root string, defs []string, workers int) ([]
 			defer func() { <-sem }()
 			dir := path.Dir(def)
 			res := Result{Dir: dir, DefFile: def}
-			p, perr := parse(ctx, bin, resolved, filepath.Join(resolved, filepath.FromSlash(dir)))
+			p, perr := parse(ctx, bin, resolved, filepath.Join(resolved, filepath.FromSlash(dir)), extra...)
 			if perr != nil {
 				// Show repo-relative paths; the checkout is a temp dir.
 				msg := strings.ReplaceAll(perr.Error(), resolved+string(filepath.Separator), "")
@@ -174,8 +184,9 @@ func Parse(ctx context.Context, root, dir string) (*Pipeline, error) {
 	return parse(ctx, bin, root, dir)
 }
 
-func parse(ctx context.Context, bin, root, dir string) (*Pipeline, error) {
-	cmd := exec.CommandContext(ctx, bin, "internal", "parse-pipeline", dir)
+func parse(ctx context.Context, bin, root, dir string, extra ...string) (*Pipeline, error) {
+	args := append([]string{"internal", "parse-pipeline"}, extra...)
+	cmd := exec.CommandContext(ctx, bin, append(args, dir)...)
 	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

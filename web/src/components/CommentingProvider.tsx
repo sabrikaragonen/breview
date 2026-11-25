@@ -78,6 +78,7 @@ export function CommentingProvider({ pr, conversation, viewer, prUrl, children }
       threads,
       busy,
       reveal,
+      notify: (t, ms = 7000) => showToast(t, ms),
       revealThread: (id) => setReveal((r) => ({ id, nonce: (r?.nonce ?? 0) + 1, at: Date.now() })),
       postComment: async (body) => {
         const k = keyRef.current;

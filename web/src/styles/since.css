@@ -1,0 +1,47 @@
+/* "what changed since I last looked": updated markers, the visit banner, the review filter, the since-review diff */
+
+.updated-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  margin-left: auto;
+  border-radius: var(--r);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-subtle);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.updated-mark + .viewed-mark { margin-left: 0; }
+.asset.is-updated, .fcard.is-updated { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), var(--shadow); }
+.fcard.is-dim { opacity: 0.28; }
+.defchip .updated-mark { margin-left: 0; }
+.progress-updated { color: var(--accent); font-weight: 500; }
+
+.updated-note { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.updated-note .updated-mark { margin-left: 0; height: 18px; font-size: 11px; }
+
+.since-banner { background: var(--accent-subtle); border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); padding: 6px 16px; font-size: 12.5px; flex: none; }
+.since-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.since-text { color: var(--text); min-width: 0; }
+.since-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.since-actions .btn.small { height: 24px; font-size: 12px; padding: 0 8px; }
+.since-actions .btn.icon.small { width: 24px; padding: 0; justify-content: center; }
+.since-commits { list-style: none; margin: 6px 0 2px; padding: 0; display: grid; gap: 2px; max-height: 140px; overflow: auto; }
+.since-commits li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 2px 0; }
+.since-commits .sha { color: var(--accent); }
+.since-commits .msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.itemfilter button .count { margin-left: 6px; }
+.itemfilter button:disabled { opacity: 0.5; cursor: not-allowed; }
+.step-pill { display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: var(--r); background: var(--accent-subtle); color: var(--accent); font-size: 12px; font-weight: 500; white-space: nowrap; }
+
+.since-note { margin: 0 0 8px; padding: 6px 10px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--border-soft); font-size: 12px; }
+.since-note:not(.muted) { background: var(--modified-bg); border-color: color-mix(in srgb, var(--modified) 40%, var(--border)); color: var(--text); }
+.itemfilter-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.detail .sec-head { flex-wrap: wrap; }

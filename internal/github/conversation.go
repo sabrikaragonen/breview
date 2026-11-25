@@ -46,7 +46,7 @@ func RunGraphQL(ctx context.Context, query string, vars map[string]string) ([]by
 	args := []string{"api", "graphql", "-f", "query=" + query}
 	for k, v := range vars {
 		flag := "-f"
-		if typedVars[k] {
+		if isTypedVar(k) {
 			flag = "-F"
 		}
 		args = append(args, flag, k+"="+v)

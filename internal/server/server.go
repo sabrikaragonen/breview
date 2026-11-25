@@ -80,12 +80,14 @@ type Options struct {
 	AddThread     ThreadAdder
 	ReplyThread   ThreadReplier
 	ResolveThread ThreadResolver
+	SubmitReview  ReviewSubmitter
 	// Repos serves /api/repos (cached 5 min); SearchPRs serves /api/search/prs (cached 30 s). PR mode only.
 	Repos RepoFetcher
 	// ReposCacheFile, when set, persists the repository list so the next start
 	// can show it immediately while a fresh one loads.
 	ReposCacheFile string
 	SearchPRs      PRSearcher
+	Checks         ChecksFetcher  // serves /api/checks (PR mode), cached 20 s
 	Viewer         ViewerFetcher  // resolved lazily, once, for /api/config
 	Host           string         // extra allowed Host name (the --host value); loopback names are always allowed
 	Port           int            // the port the server listens on; non-zero enables the Host port check
@@ -93,6 +95,10 @@ type Options struct {
 	Static         fs.FS          // may be nil (API only)
 	// AI runs AI summaries with a locally installed agent CLI; the endpoints answer 404 when nil.
 	AI *ai.Service
+	// Update serves the update notice in /api/config and POST /api/update; nil disables both.
+	Update Updater
+	// Restart is called with the new executable once an update is installed (the server then re-execs it).
+	Restart func(exe string)
 }
 
 var allowedOrigins = map[string]bool{
@@ -119,13 +125,19 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("POST /api/ai/summary", s.postAISummary)
 	mux.HandleFunc("GET /api/ai/summary", s.getAISummary)
 	mux.HandleFunc("DELETE /api/ai/summary", s.deleteAISummary)
+	mux.HandleFunc("POST /api/review/submit", s.postReview)
 	mux.HandleFunc("GET /api/prs", s.prs)
 	mux.HandleFunc("GET /api/repos", s.reposHandler)
 	mux.HandleFunc("GET /api/search/prs", s.searchPRs)
 	mux.HandleFunc("GET /api/review", s.review)
 	mux.HandleFunc("GET /api/conversation", s.conversation)
 	mux.HandleFunc("GET /api/status", s.status)
+	mux.HandleFunc("GET /api/checks", checksHandler(s, o.Checks))
+	mux.HandleFunc("POST /api/update", s.postUpdate)
+	mux.HandleFunc("GET /api/update/status", s.updateStatus)
 	mux.HandleFunc("GET /api/file", s.file)
+	mux.HandleFunc("GET /api/interdiff", s.interdiff)
+	mux.HandleFunc("GET /api/commits", s.commits)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { writeErr(w, http.StatusNotFound, "not found") })
 	if o.Static != nil {
 		if _, err := fs.Stat(o.Static, "index.html"); err != nil {
@@ -275,7 +287,7 @@ func (s *srv) conversation(w http.ResponseWriter, r *http.Request) {
 		e, ok := s.convs[key]
 		s.mu.Unlock()
 		if ok && time.Since(e.at) < ttl {
-			writeJSON(w, http.StatusOK, e.conv)
+			writeJSON(w, http.StatusOK, s.forViewer(r, e.conv))
 			return
 		}
 	}
@@ -294,7 +306,7 @@ func (s *srv) conversation(w http.ResponseWriter, r *http.Request) {
 		s.convs[key] = convEntry{conv: conv, at: time.Now()}
 	}
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, conv)
+	writeJSON(w, http.StatusOK, s.forViewer(r, conv))
 }
 
 func (s *srv) status(w http.ResponseWriter, r *http.Request) {

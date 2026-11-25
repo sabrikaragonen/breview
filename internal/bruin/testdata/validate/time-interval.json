@@ -1,0 +1,23 @@
+[
+  {
+    "pipeline": "validate-asset-time-interval",
+    "issues": {
+      "invalid_jinja.example": [
+        {
+          "asset": "invalid_jinja.example",
+          "description": "start date 2026-11-25 00:00:00 +0000 UTC is after end date 2026-11-23 23:59:59 +0000 UTC for asset invalid_jinja.example",
+          "context": [],
+          "severity": "critical"
+        }
+      ],
+      "invalid_modifiers.example": [
+        {
+          "asset": "invalid_modifiers.example",
+          "description": "start date 2026-11-25 00:00:00 +0000 UTC is after end date 2026-11-23 23:59:59 +0000 UTC for asset invalid_modifiers.example",
+          "context": [],
+          "severity": "critical"
+        }
+      ]
+    }
+  }
+]

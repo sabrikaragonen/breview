@@ -1,0 +1,14 @@
+import { open, BASE } from './submit-review-lib.mjs';
+import assert from 'node:assert/strict';
+const { b, p, errs } = await open();
+await p.goto(BASE + '/?mock=1&mockdelay=0&repo=acme/data-platform&pr=1423'); await p.waitForSelector('.react-flow__node');
+await p.evaluate(() => localStorage.setItem('breview:pending:acme/data-platform#1423', JSON.stringify([{id:'a',path:'pipelines/ecommerce/assets/marts/daily_revenue.sql',line:27,side:'RIGHT',body:'pending here',anchor:'',headSha:'a8d41e7c0b9f3a2e1d6c5b4a39287160f5e4d3c2',createdAt:''}])));
+await p.reload(); await p.waitForSelector('.react-flow__node'); await p.waitForTimeout(800);
+await p.locator('.react-flow__node').filter({ hasText: 'marts.daily_revenue' }).first().click(); await p.waitForSelector('.d2h-diff-table');
+assert.equal(await p.locator('.pending-card[data-pending-id]').count(), 1);
+await p.getByRole('radio', { name: 'Rendered' }).click(); await p.waitForTimeout(800);
+assert.equal(await p.locator('.pending-card[data-pending-id]').count(), 0);
+assert.equal(await p.locator('.cmt-add, .cmt-pend').count(), 0);
+await p.getByRole('radio', { name: 'Source' }).click(); await p.waitForTimeout(500);
+assert.equal(await p.locator('.pending-card[data-pending-id]').count(), 1);
+console.log('ok', errs); await b.close();

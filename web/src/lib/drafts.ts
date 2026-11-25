@@ -9,6 +9,9 @@ export function draftKey(ref: PRRef, t: DraftTarget): string {
   return `breview:draft:${ref.repo}#${ref.number}:${target}`;
 }
 
+/** The summary box of the review dialog. */
+export const reviewDraftKey = (ref: PRRef): string => `breview:draft:${ref.repo}#${ref.number}:review`;
+
 export const readDraft = (key: string): string => readStorage(key) ?? "";
 
 /** An empty draft is removed rather than stored. */

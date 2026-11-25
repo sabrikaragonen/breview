@@ -56,7 +56,7 @@ export function Risks({ risks, name, onSelect }: { risks: AISummary["risks"]; na
   );
 }
 
-export function Questions({ questions, name, onSelect, onComment }: { questions: readonly AIQuestion[]; name: (id: string) => string | undefined; onSelect: (id: string) => void; onComment: ((q: AIQuestion) => void) | null }) {
+export function Questions({ questions, name, onSelect, onComment, onReview }: { questions: readonly AIQuestion[]; name: (id: string) => string | undefined; onSelect: (id: string) => void; onComment: ((q: AIQuestion) => void) | null; onReview?: ((q: AIQuestion) => void) | null }) {
   if (!questions.length) return null;
   return (
     <ul className="ai-list ai-questions">
@@ -68,6 +68,11 @@ export function Questions({ questions, name, onSelect, onComment }: { questions:
             {onComment && (
               <button type="button" className="link small" onClick={() => onComment(q)} title="Puts the question in the comment box on the pull request. Nothing is posted until you press Comment.">
                 Start a comment with this
+              </button>
+            )}
+            {onReview && (
+              <button type="button" className="link small" onClick={() => onReview(q)} title="Adds the question to the summary of your review. Nothing is submitted until you submit the review.">
+                Add to review summary
               </button>
             )}
           </div>

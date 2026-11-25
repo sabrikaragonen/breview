@@ -1,13 +1,14 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAIProviders } from "../hooks/useAIProviders";
 import { useAIRun } from "../hooks/useAIRun";
-import { draftKey, readDraft, writeDraft } from "../lib/drafts";
+import { draftKey, readDraft, reviewDraftKey, writeDraft } from "../lib/drafts";
 import { pickProvider, questionDraft, readConsent, readPreferredProvider, rememberConsent, writePreferredProvider } from "../lib/ai";
 import type { PRRef, Review } from "../types";
 import type { AIQuestion } from "../types/ai";
 import { AIConsent } from "./AIConsent";
 import { AIContext, type AIControls } from "./AIContext";
 import { useCommenting } from "./CommentingContext";
+import { usePendingReview } from "./PendingReviewContext";
 
 interface Pending {
   preferred: string;
@@ -22,7 +23,9 @@ export function AIProvider({ pr, review, children }: { pr: PRRef | null; review:
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [stepIds, setStepIds] = useState<string[] | null>(null);
   const [commentRequests, setCommentRequests] = useState(0);
+  const [reviewRequests, setReviewRequests] = useState(0);
   const commenting = useCommenting();
+  const pendingReview = usePendingReview();
   const list = providers?.providers ?? [];
   const provider = pickProvider(list, preferred, providers?.default ?? "");
   const pendingRef = useRef<Pending | null>(null);
@@ -76,6 +79,16 @@ export function AIProvider({ pr, review, children }: { pr: PRRef | null; review:
     [commenting, names],
   );
 
+  const startReviewSummary = useCallback(
+    (q: AIQuestion) => {
+      if (!commenting) return;
+      const key = reviewDraftKey(commenting.ref);
+      writeDraft(key, questionDraft(q, q.nodeId ? names.get(q.nodeId) : undefined, readDraft(key)));
+      setReviewRequests((n) => n + 1);
+    },
+    [commenting, names],
+  );
+
   const value = useMemo<AIControls>(
     () => ({
       providers: providers ?? { providers: [], default: "" },
@@ -95,8 +108,11 @@ export function AIProvider({ pr, review, children }: { pr: PRRef | null; review:
       canComment: commenting !== null,
       startComment,
       commentRequests,
+      canReview: pendingReview !== null,
+      startReviewSummary,
+      reviewRequests,
     }),
-    [providers, list, provider, setProvider, confirm, pending, pr, review.pr.headSha, run, drawerOpen, stepIds, nodeName, commenting, startComment, commentRequests],
+    [providers, list, provider, setProvider, confirm, pending, pr, review.pr.headSha, run, drawerOpen, stepIds, nodeName, commenting, startComment, commentRequests, pendingReview, startReviewSummary, reviewRequests],
   );
 
   return (

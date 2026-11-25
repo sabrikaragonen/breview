@@ -78,6 +78,43 @@ make build          # builds the UI, then bin/breview
 ./bin/breview --version
 ```
 
+## Updating
+
+```bash
+breview update                  # shows current -> latest and the release notes, asks, then installs
+breview update --check          # only report whether an update exists
+breview update --yes            # no confirmation (scripts)
+breview update --version v0.2.0 # install a specific release, also an older one
+```
+
+`breview update` downloads the archive for your platform from the latest release (through `gh`, which works for the
+private repository with your login; anonymous HTTPS is the fallback when `gh` is missing or the repository is public),
+verifies its SHA-256 against the release's `checksums.txt`, extracts only the `breview` executable, runs it with
+`--version` to confirm it is the release it claims to be, and then replaces the running executable in place (symlinks
+are followed; the new file is renamed over the old one atomically). The previous binary stays next to it as
+`breview.old` and is deleted on the next start. If the install directory is not writable, or breview was installed by a
+package manager (Homebrew, Nix, a system path), it stops and tells you how to update instead; the sudo-free fix is
+re-running `install.sh` into a directory you own. Development builds (`dev`, `-dirty`, built from a git checkout) never
+self-update.
+
+**Update notice.** When the server starts it checks for a newer release in the background: it never delays startup,
+gives up after 5 seconds, runs at most once every 24 hours (the time and result are cached in `update-check.json` in the
+config directory) and writes one line to stderr when an update exists. The UI then shows a small "Update available"
+chip in the PR browser header and the review top bar; its popover shows the versions, a link to the release notes, the
+`breview update` command and an **Update and restart** button. The button downloads and verifies the release, replaces
+the binary and restarts the server in place (same arguments and port, no second browser tab); the page reloads when the
+new version answers. On Windows the server cannot restart itself: it tells you to restart breview. "Remind me later"
+hides the chip for 24 hours. breview never updates without that click or an explicit `breview update`, and the update
+endpoint only replaces the local binary; it never changes anything on GitHub.
+
+**Turning the check off:** set `BREVIEW_NO_UPDATE_CHECK=1`, or add `"updateCheck": false` to `config.json`:
+
+```json
+{ "updateCheck": false }
+```
+
+The check is also skipped for development builds and with `--json`. `breview update` still works when the check is off.
+
 ## Usage
 
 ```bash
@@ -109,6 +146,7 @@ Opening a PR directly lands the browser on `/?repo=owner/repo&pr=123` and warms 
 | `BREVIEW_BRUIN_PATH` | path to the `bruin` binary to use (default: `bruin` on `PATH`) |
 | `BREVIEW_CACHE_DIR` | base directory for the cache (default: the OS user cache dir); breview uses `<dir>/breview` |
 | `BREVIEW_CONFIG_DIR` | base directory for the config file (default: the OS user config dir); breview uses `<dir>/breview` |
+| `BREVIEW_NO_UPDATE_CHECK` | `1` disables the background update check (see "Updating") |
 
 The default repo can also be set in `<UserConfigDir>/breview/config.json` (`~/Library/Application Support/breview/` on
 macOS, `~/.config/breview/` on Linux):
@@ -136,7 +174,7 @@ Works in local mode too.
 
 What is sent: the PR title, description, the lineage changes, each changed asset's metadata changes and diff (code
 before definition) and the other changed files, within a fixed budget (100 KB of content; one asset's code diff 8 KB, its
-definition 3 KB, another file 8 KB; a single-asset explanation allows 30 KB). Cut or dropped diffs carry an explicit marker
+definition 3 KB, another file 8 KB; a single-asset explanation allows 30 KB). Validation issues (new before pre-existing, at most 8 per asset), breaking-column reasons, documentation issues and column impacts (at most 20) are included when the review has them, and for an asset whose source did not change but whose rendered query did, the rendered diff replaces the source diff. CI status is not sent (it is not part of a review). Cut or dropped diffs carry an explicit marker
 in the prompt and are listed in the result. PR text is marked as untrusted data in the prompt; the CLI has no tools, so
 the worst a hostile PR can do is produce a wrong summary.
 
@@ -203,13 +241,82 @@ base file. A section is only present if it has added/removed lines, and the sect
 `patch` of the file itself is unchanged. For new/deleted files the headers are kept, so a single section is not a
 self-consistent file creation/deletion.
 
+### Column-level review
+
+Each parsed pipeline is parsed a second time, in parallel, with `bruin internal parse-pipeline --column-lineage`. This is best effort: if it fails or the bruin version lacks the flag, the review still opens and shows declared columns only, labelled "lineage unknown". What it adds to the review JSON (all optional):
+
+- per node `columns` (status against the base side, declared vs produced by the query, upstream `sources`, a heuristic `passthrough`), `columnLineage` (`known` | `unknown`), `docIssues`, `preExistingUndocumented`, `breaking` and, for impacted assets, `impactLevel` (`column` | `none-detected` | `unknown`);
+- per review `columnImpacts` (removed, type-changed and probably renamed columns with the downstream assets and columns that use them, plus `unverified` assets that have no column lineage) and `columnLineage` (`available`, `reason`).
+
+What the bruin output can and cannot tell, found by running it on the public bruin templates and integration pipelines:
+
+- It lists the columns a SQL query produces, including ones missing from `columns:`, with the upstream columns each derives from. CTEs, joins, `select *` (expanded from the upstream's known columns) and Jinja (rendered) work; it does not say how a column is computed, so "passthrough" (same name, one source) is a heuristic.
+- Types and descriptions in its output are copied from upstream columns and types are guessed (a Snowflake `AVG_..._RATE` came back `BOOLEAN`), so declared fields are always taken from the plain parse and bruin's types are shown as inferred.
+- Column names come back in the warehouse's case (Snowflake: upper case); matching is case-insensitive.
+- Python, ingestr, R and sensor assets get no lineage; a SQL query it cannot analyse silently yields no columns. Both mean "unknown", never "no columns".
+- When a column is removed upstream, the lineage of the consumers that used it can come back empty. For assets the PR did not touch the base side's lineage is used as well.
+
+Documentation hints (`docIssues`) are advisory (`warning`/`info`, never errors) and can be hidden in the toolbar settings. Columns that were undocumented before the PR and did not change are only counted. Self-explanatory names (`id`, `created_at`, `updated_at`, `deleted_at`, `*_id`, `*_at`, `*_date`) are downgraded to `info`. Because the Review JSON changed, `SchemaVersion` in `internal/review/diskcache.go` needs a bump.
+### Rendered SQL diffs
+
+Bruin SQL assets use Jinja, so a PR can change the query an asset runs without touching the asset file (a macro, a
+pipeline variable, `pipeline.yml`). breview renders SQL assets on both sides with `bruin render` (no credentials, no
+network; same binary as parsing, see `BREVIEW_BRUIN_PATH`) and diffs the result. It is computed while the review is
+built, in the same sparse checkouts, and stored in the review cache.
+
+- **Dates** are fixed on both sides (`--start-date "2024-01-01 00:00:00" --end-date "2024-01-01 23:59:59.999999"`), so
+  `{{ start_date }}`-style output never differs between sides. Full refresh is off. Random temp-table names in
+  materialization statements are normalised.
+- **Two views**: the user's query with Jinja applied (`--raw-query`) and the final statement including the
+  materialization wrapper (MERGE, CREATE TABLE ...).
+- **What is rendered**: added, removed and modified SQL assets (type `<platform>.sql`) always. An asset whose source did
+  not change is rendered only when its pipeline has a changed file that is not an asset file and can affect rendering:
+  the pipeline definition (`pipeline.yml`), anything under a `macros/` directory of the pipeline, `.bruin.yml` or
+  `glossary.yml` in the pipeline directory or a parent, and `.sql` / `.jinja` / `.j2` / `.jinja2` / `.tpl` files in
+  the pipeline directory (include candidates). Only pipelines touched by the PR are parsed, so only those are rendered.
+  Python, ingestr and sensor assets are `skipped`.
+- **Never fails the review**: a render error is recorded per side; a 20 s timeout per render, 20 s for the whole phase,
+  8 concurrent processes. When more than 40 unchanged assets need rendering, only their query (not the final
+  statement) is rendered.
+- **Cost**: one `bruin render` process per asset, side and view (about 17 ms wall each at 8 workers; bruin has no
+  whole-pipeline render). Measured at +0.04 to +0.08 s on small PRs, so it is eager (no lazy endpoint).
+
+`Node.rendered` (optional) is `{status: "changed" | "same" | "error" | "skipped", patch?, additions?, deletions?,
+statement?: {status, patch?, additions?, deletions?}, error?: {base?, head?}, sourceChanged, causes?, note?, startDate?,
+endDate?}`; `patch` is a unified diff base to head of the rendered query with the asset path in the header. Nodes with
+nothing to show (source unchanged and identical rendering, or failing identically on both sides) have no `rendered`.
+
+A node whose source is unchanged but whose rendered query changed (or that now fails to render, or stopped failing)
+has `renderedOnly: true`. Its `status` stays `unchanged`; `summary.assets.renderedOnly` counts them. They count as
+changed everywhere changed assets are used: they seed `impacted` (their downstream is impacted), are not themselves
+counted or shown as impacted, are visible in the "Changed only" and "Changed + neighbours" scopes, are stepped through
+with `j`/`k` in lineage order, and count towards review progress. `rendered.causes` lists the changed non-asset files
+that explain them.
+
+### Since your last review
+
+Every asset node and file carries `fingerprint` (a 16-hex hash). For a file it covers path, old path, status and the
+changed lines of its patch only: `index` lines, hunk offsets, function context and unchanged context lines are left out,
+so a new commit that does not touch the item, or a rebase that only moves it, keeps the fingerprint. An asset adds its
+structured metadata changes; an unchanged but impacted asset hashes the ids of its changed ancestors; external and
+unaffected nodes have none. The UI stores `itemId -> {fingerprint, viewedAt, headSha}` per `repo#PR` in localStorage
+(`breview:viewed2:`), so an item is *viewed* while its fingerprint matches, *updated* when it changed after being
+viewed, and *new* otherwise. A visit (`breview:visit:`: head and every fingerprint) is recorded once the review has
+been open and visible for 5 s, which is what the "changed since your last visit" banner and filter compare with.
+
+`GET /api/interdiff?repo=&number=&path=&from=<sha>[&to=<sha>]` returns the `FileDiff` of one file between `from` and the
+review's head (`to` is optional and must be the head); `GET /api/commits?repo=&number=&from=<sha>` returns
+`[{sha, shortSha, message, author, committedAt}]` oldest first (at most 200). Both are read-only git. `from` must be a
+hex SHA that exists in the local clone (404, `code: "commit_not_found"`) and be an ancestor of the head (409,
+`code: "history_rewritten"`); paths are validated like `/api/file`. The UI then shows the full diff.
+
 ## HTTP API
 
 All errors are JSON `{"error": "..."}` with a 4xx/5xx status. `repo` must match `owner/repo`.
 
 | Endpoint | Response |
 | --- | --- |
-| `GET /api/config` | `{defaultRepo, local, initial?: {repo, number}, viewer, version}`; `version` is the breview build version; `viewer` is the login of the authenticated GitHub user (`""` if unknown; resolved once in the background, never blocks startup) |
+| `GET /api/config` | `{defaultRepo, local, initial?: {repo, number}, viewer, version, update?}`; `update` is `{current, latest, available, publishedAt?, notesUrl?, checkedAt}` from the last release check (absent for development builds or when the check is disabled); `version` is the breview build version; `viewer` is the login of the authenticated GitHub user (`""` if unknown; resolved once in the background, never blocks startup) |
 | `GET /api/prs?repo=&state=open\|merged\|closed\|all&q=&limit=50` | `{repo, prs: PRSummary[]}` via `gh pr list` (limit capped at 200; `repo` defaults to `defaultRepo`); every `PRSummary` carries `repo` (`owner/name`) |
 | `GET /api/repos[?refresh=1]` | `{viewer, repos: RepoSummary[], truncated}`: every repository you own, collaborate on or reach through an organisation (`nameWithOwner, owner, name, isPrivate, isFork, isArchived, description, pushedAt, openPRs, viewerPermission`), newest push first. GraphQL `viewer.repositories` by cursor, up to 1000 (`truncated` if more); open-PR counts are fetched in concurrent batches of 25 (selecting them in the paged list roughly doubles its cost). Cached in memory for 5 min, concurrent requests share one fetch. Cold: about 7 s for 220 repos |
 | `GET /api/search/prs?scope=review-requested\|authored\|involved\|all&state=open\|merged\|closed\|all&q=&limit=50[&refresh=1]` | `{prs: PRSummary[], truncated, scope}` (`scope` defaults to `review-requested`, `state` to `open`; limit capped at 200; unknown values 400). GitHub search, newest update first; `closed` excludes merged. See "PR search" below. Cached 30 s per scope+state+q+limit |
@@ -217,6 +324,8 @@ All errors are JSON `{"error": "..."}` with a 4xx/5xx status. `repo` must match 
 | `GET /api/status?repo=&number=` | `{state: idle\|running\|done\|error, message, log[]}` live progress of the computation (poll while `/api/review` is pending) |
 | `GET /api/conversation?repo=&number=[&refresh=1]` | `{description, comments, threads, truncated}`: PR description, timeline comments (issue comments and review summaries, bots flagged) and inline review threads, as GitHub-rendered HTML. One GraphQL query via `gh` (cursor-paginated up to 500 per list; `truncated` if more remain or a thread has over 50 comments); cached in memory for 20 s |
 | `GET /api/file?repo=&number=&path=&side=base\|head` | raw file content (`text/plain`) |
+| `POST /api/update` | body `{}`; starts downloading, verifying and installing the latest release, then restarts the server in place (202 with the status; 409 if one is running, 400 for development builds). Local only: it never touches GitHub state. Same guard as the other POSTs |
+| `GET /api/update/status` | `{state: idle\|downloading\|verifying\|installing\|restarting\|error, version?, error?, restartRequired?, message?}` |
 
 ### PR search
 
@@ -286,6 +395,7 @@ main.go, web.go          CLI and //go:embed all:web/dist
 internal/appdirs         cache/config locations and the review-machine migration
 internal/preflight       startup checks for git, gh and bruin
 internal/version         build info injected with -ldflags
+internal/update          release check, `breview update`, checksum-verified in-place self-update
 internal/model           JSON contract types
 internal/gitx            git wrapper (diff, sparse worktrees, ls-tree, show)
 internal/github          gh wrapper, PR ref parsing, clone cache
@@ -318,7 +428,7 @@ cd web && npm run dev    # terminal 2: Vite on :5173, proxies /api to :7878; ope
 
 CORS is enabled for the Vite origin; POSTs need `X-Breview: 1`.
 
-The GitHub owner (`sabrikaragonen`) appears in the Go module path, `install.sh` and this README; change it
+The GitHub owner (`sabrikaragonen`) appears in the Go module path, `install.sh`, `internal/update` and this README; change it
 everywhere with `make set-owner OWNER=<owner>`.
 
 ## Releasing

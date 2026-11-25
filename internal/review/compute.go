@@ -14,6 +14,10 @@ type Input struct {
 	Base  []bruin.Result
 	Head  []bruin.Result
 	Files []model.FileDiff
+	// ColBase/ColHead are the same pipelines parsed with --column-lineage
+	// (optional); ColumnErr says why they are missing when they are.
+	ColBase, ColHead []bruin.Result
+	ColumnErr        string
 }
 
 type pair struct {
@@ -41,6 +45,7 @@ func Compute(in Input) model.Review {
 		files: map[string]model.FileDiff{}, used: map[string]bool{},
 		nodes: map[string]*model.Node{}, names: map[string][]string{}, edges: map[string]*model.Edge{},
 	}
+	in.Files = withFingerprints(in.Files)
 	for _, f := range in.Files {
 		b.files[f.Path] = f
 		if f.OldPath != "" {
@@ -77,6 +82,13 @@ func Compute(in Input) model.Review {
 		}
 	}
 	b.markImpacted()
+	var cps []columnPair
+	for _, r := range all {
+		for _, a := range r.pair {
+			cps = append(cps, columnPair{nodeID: nodeID(r.p.id, a.name), pair: r.p, ap: a})
+		}
+	}
+	impacts := b.applyColumns(in, cps)
 
 	for _, r := range all {
 		pipelines = append(pipelines, b.pipeline(r.p))
@@ -86,7 +98,8 @@ func Compute(in Input) model.Review {
 	review := model.Review{
 		PR: in.PR, Pipelines: pipelines,
 		Nodes: []model.Node{}, Edges: []model.Edge{}, OtherFiles: []model.FileDiff{},
-		Summary: model.Summary{FilesChanged: len(in.Files)},
+		Summary:       model.Summary{FilesChanged: len(in.Files)},
+		ColumnImpacts: impacts, ColumnLineage: columnLineageInfo(in),
 	}
 	for _, id := range b.order {
 		n := *b.nodes[id]
@@ -116,6 +129,7 @@ func Compute(in Input) model.Review {
 			review.OtherFiles = append(review.OtherFiles, f)
 		}
 	}
+	assignNodeFingerprints(&review)
 	return review
 }
 

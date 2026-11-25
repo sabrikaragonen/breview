@@ -30,6 +30,11 @@ export interface AIControls {
   /** Pre-fills the PR comment draft with the question (never posts); `commentRequests` counts the calls so the workspace can open the box. */
   startComment: (q: AIQuestion) => void;
   commentRequests: number;
+  /** The review dialog exists (a GitHub PR): offer to add a question to its summary. */
+  canReview: boolean;
+  /** Appends the question to the review dialog's summary draft (never submits); `reviewRequests` counts the calls so the workspace can open the dialog. */
+  startReviewSummary: (q: AIQuestion) => void;
+  reviewRequests: number;
 }
 
 export const AIContext = createContext<AIControls | null>(null);

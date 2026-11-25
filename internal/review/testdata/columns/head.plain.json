@@ -1,0 +1,131 @@
+{
+ "name": "edge",
+ "definition_file": {
+  "path": "pipeline.yml"
+ },
+ "assets": [
+  {
+   "name": "mart.deep",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/mart.deep.sql"
+   },
+   "executable_file": {
+    "path": "assets/mart.deep.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "mart.renamed",
+     "columns": [],
+     "mode": "full"
+    }
+   ]
+  },
+  {
+   "name": "mart.jinja",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/mart.jinja.sql"
+   },
+   "executable_file": {
+    "path": "assets/mart.jinja.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "raw.src",
+     "columns": [],
+     "mode": "full"
+    }
+   ]
+  },
+  {
+   "name": "mart.renamed",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/mart.renamed.sql"
+   },
+   "executable_file": {
+    "path": "assets/mart.renamed.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "raw.src",
+     "columns": [],
+     "mode": "full"
+    }
+   ],
+   "columns": [
+    {
+     "name": "total",
+     "type": "double"
+    }
+   ]
+  },
+  {
+   "name": "raw.src",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/raw.src.sql"
+   },
+   "executable_file": {
+    "path": "assets/raw.src.sql"
+   },
+   "upstreams": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "varchar",
+     "description": "primary id",
+     "primary_key": true
+    },
+    {
+     "name": "state",
+     "type": "varchar"
+    },
+    {
+     "name": "fresh",
+     "type": "varchar"
+    }
+   ]
+  },
+  {
+   "name": "mart.star",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/mart.star.sql"
+   },
+   "executable_file": {
+    "path": "assets/mart.star.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "raw.src",
+     "columns": [],
+     "mode": "full"
+    }
+   ]
+  },
+  {
+   "name": "mart.star_except",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/mart.star_except.sql"
+   },
+   "executable_file": {
+    "path": "assets/mart.star_except.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "raw.src",
+     "columns": [],
+     "mode": "full"
+    }
+   ]
+  }
+ ]
+}

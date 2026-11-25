@@ -1,5 +1,5 @@
 import { collapseFiles, laneKey, pipeKey, type ChangedFile, type Classified } from "./files";
-import { GROUP_HEADER, GROUP_PAD, NODE_H, NODE_W, type LaidGroup, type LaidNode, type Layout } from "./layout";
+import { GROUP_HEADER, GROUP_PAD, NODE_W, heightOf, type LaidGroup, type LaidNode, type Layout } from "./layout";
 import type { Rect } from "./viewport";
 
 /** File cards have a size of their own; the asset node and lineage layout constants are untouched. */
@@ -143,14 +143,14 @@ export function layoutCanvas(lineage: Layout, groupFiles: readonly GroupFiles[],
   const groups: CanvasGroup[] = lineage.groups.map((g) => ({ ...g, orphan: false, hasDefinition: specByPipe.get(g.id)?.hasDefinition ?? false, row: null }));
   const nodes: LaidNode[] = lineage.nodes.map((n) => ({ ...n }));
 
-  const inside = (n: LaidNode, g: LaidGroup) => n.x >= g.x - 0.5 && n.y >= g.y - 0.5 && n.x + NODE_W <= g.x + g.width + 0.5 && n.y + NODE_H <= g.y + g.height + 0.5;
+  const inside = (n: LaidNode, g: LaidGroup) => n.x >= g.x - 0.5 && n.y >= g.y - 0.5 && n.x + NODE_W <= g.x + g.width + 0.5 && n.y + heightOf(n) <= g.y + g.height + 0.5;
   const claimed = new Set<string>();
   const units: Unit[] = groups.map((g) => {
     const members = nodes.filter((n) => !claimed.has(n.id) && inside(n, g));
     for (const m of members) claimed.add(m.id);
     return { x: g.x, y: g.y, w: g.width, h: g.height, members, group: g };
   });
-  for (const n of nodes) if (!claimed.has(n.id)) units.push({ x: n.x, y: n.y, w: NODE_W, h: NODE_H, members: [n], group: null });
+  for (const n of nodes) if (!claimed.has(n.id)) units.push({ x: n.x, y: n.y, w: NODE_W, h: heightOf(n), members: [n], group: null });
 
   const shiftUnit = (u: Unit, dx: number, dy: number) => {
     u.x += dx;
@@ -209,7 +209,7 @@ export function layoutCanvas(lineage: Layout, groupFiles: readonly GroupFiles[],
       minX = Math.min(minX, n.x);
       minY = Math.min(minY, n.y);
       maxX = Math.max(maxX, n.x + NODE_W);
-      maxY = Math.max(maxY, n.y + NODE_H);
+      maxY = Math.max(maxY, n.y + heightOf(n));
     }
     for (const g of groups) {
       minX = Math.min(minX, g.x);

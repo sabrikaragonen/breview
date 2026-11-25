@@ -1,0 +1,275 @@
+{
+ "name": "bruin-duckdb",
+ "definition_file": {
+  "path": "pipeline.yml"
+ },
+ "assets": [
+  {
+   "name": "country",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/country.sql"
+   },
+   "executable_file": {
+    "path": "assets/country.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "users",
+     "columns": [
+      {
+       "name": "country",
+       "usage": ""
+      },
+      {
+       "name": "id",
+       "usage": ""
+      }
+     ],
+     "mode": "full"
+    }
+   ],
+   "columns": [
+    {
+     "name": "country",
+     "type": "varchar",
+     "description": "Just a country",
+     "upstreams": [
+      {
+       "column": "country",
+       "table": "users"
+      }
+     ]
+    },
+    {
+     "name": "id",
+     "type": "integer",
+     "description": "Just a number",
+     "upstreams": [
+      {
+       "column": "id",
+       "table": "users"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "example",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/example.sql"
+   },
+   "executable_file": {
+    "path": "assets/example.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "country",
+     "columns": [
+      {
+       "name": "id",
+       "usage": ""
+      },
+      {
+       "name": "country",
+       "usage": ""
+      }
+     ],
+     "mode": "full"
+    },
+    {
+     "type": "asset",
+     "value": "people",
+     "columns": [
+      {
+       "name": "id",
+       "usage": ""
+      },
+      {
+       "name": "last_name",
+       "usage": ""
+      },
+      {
+       "name": "name",
+       "usage": ""
+      },
+      {
+       "name": "created_at",
+       "usage": ""
+      }
+     ],
+     "mode": "full"
+    }
+   ],
+   "columns": [
+    {
+     "name": "country",
+     "type": "varchar",
+     "description": "Just a country",
+     "upstreams": [
+      {
+       "column": "country",
+       "table": "country"
+      }
+     ]
+    },
+    {
+     "name": "last_name",
+     "type": "varchar",
+     "description": "Just a last name",
+     "upstreams": [
+      {
+       "column": "last_name",
+       "table": "people"
+      }
+     ]
+    },
+    {
+     "name": "name",
+     "type": "varchar",
+     "description": "Just a name",
+     "upstreams": [
+      {
+       "column": "name",
+       "table": "people"
+      }
+     ]
+    },
+    {
+     "name": "updated_at",
+     "type": "timestamp",
+     "description": "Just a timestamp",
+     "upstreams": [
+      {
+       "column": "created_at",
+       "table": "people"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "people",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/people.sql"
+   },
+   "executable_file": {
+    "path": "assets/people.sql"
+   },
+   "upstreams": [
+    {
+     "type": "asset",
+     "value": "users",
+     "columns": [
+      {
+       "name": "created_at",
+       "usage": ""
+      },
+      {
+       "name": "id",
+       "usage": ""
+      },
+      {
+       "name": "last_name",
+       "usage": ""
+      },
+      {
+       "name": "name",
+       "usage": ""
+      }
+     ],
+     "mode": "full"
+    }
+   ],
+   "columns": [
+    {
+     "name": "created_at",
+     "type": "timestamp",
+     "description": "Just a timestamp",
+     "upstreams": [
+      {
+       "column": "created_at",
+       "table": "users"
+      }
+     ]
+    },
+    {
+     "name": "id",
+     "type": "integer",
+     "description": "Just a number",
+     "upstreams": [
+      {
+       "column": "id",
+       "table": "users"
+      }
+     ]
+    },
+    {
+     "name": "last_name",
+     "type": "varchar",
+     "description": "Just a last name",
+     "upstreams": [
+      {
+       "column": "last_name",
+       "table": "users"
+      }
+     ]
+    },
+    {
+     "name": "name",
+     "type": "varchar",
+     "description": "Just a name",
+     "upstreams": [
+      {
+       "column": "name",
+       "table": "users"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "users",
+   "type": "duckdb.sql",
+   "definition_file": {
+    "path": "assets/users.sql"
+   },
+   "executable_file": {
+    "path": "assets/users.sql"
+   },
+   "upstreams": [],
+   "columns": [
+    {
+     "name": "id",
+     "type": "integer",
+     "description": "Just a number",
+     "primary_key": true
+    },
+    {
+     "name": "name",
+     "type": "varchar",
+     "description": "Just a name"
+    },
+    {
+     "name": "last_name",
+     "type": "varchar",
+     "description": "Just a last name"
+    },
+    {
+     "name": "country",
+     "type": "varchar",
+     "description": "Just a country"
+    },
+    {
+     "name": "created_at",
+     "type": "timestamp",
+     "description": "Just a timestamp"
+    }
+   ]
+  }
+ ]
+}
