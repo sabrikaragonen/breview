@@ -6,6 +6,8 @@ import { DiffView, FormatToggle, SplitToggle, hasSections, useDiffFormat, useSpl
 import { FileViewer } from "./FileViewer";
 import { visualKind } from "./AssetNode";
 import { ThreadList } from "./ThreadCard";
+import { ValidationSection } from "./ValidationSection";
+import type { ValidationIssue } from "../types/validation";
 
 interface Props {
   node: AssetNode;
@@ -16,6 +18,8 @@ interface Props {
   changedAncestors: string[];
   /** inline review threads on this asset's files, unresolved first */
   threads: Thread[];
+  /** `bruin validate` issues of this asset, new first */
+  issues?: ValidationIssue[];
   viewed: boolean;
   onToggleViewed: () => void;
   onSelect: (id: string) => void;
@@ -101,6 +105,8 @@ export function DetailPanel(p: Props) {
         )}
 
         <ChangeSummary node={n} onSelect={p.onSelect} knownIds={new Set(p.byId.keys())} />
+
+        <ValidationSection issues={p.issues ?? []} />
 
         {p.threads.length > 0 && (
           <div>

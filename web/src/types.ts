@@ -1,3 +1,5 @@
+import type { NodeIssues, Validation, ValidationSummary } from "./types/validation";
+
 export type Status = "added" | "removed" | "modified" | "unchanged";
 
 export interface PRInfo {
@@ -18,6 +20,7 @@ export interface PRInfo {
 export interface Summary {
   assets: { added: number; removed: number; modified: number; impacted: number };
   filesChanged: number;
+  validation?: ValidationSummary;
 }
 
 export interface FileDiff {
@@ -96,6 +99,8 @@ export interface AssetNode {
   changes?: AssetChanges;
   before?: AssetInfo;
   after?: AssetInfo;
+  /** `bruin validate` counts for this asset */
+  issues?: NodeIssues;
 }
 
 export interface Edge {
@@ -112,6 +117,7 @@ export interface Review {
   nodes: AssetNode[];
   edges: Edge[];
   otherFiles: FileDiff[];
+  validation?: Validation;
 }
 
 export type ScopeMode = "neighbours" | "changed" | "full";

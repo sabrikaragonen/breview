@@ -10,6 +10,8 @@ import { useRoute } from "./hooks/useRoute";
 import { browseRoute } from "./lib/route";
 import { useReview, refKey } from "./hooks/useReview";
 import { useConversation, type ConversationHandle } from "./hooks/useConversation";
+import { useChecks, type ChecksHandle } from "./hooks/useChecks";
+import { countWithIssues, issuesForNode, nodesWithIssues, pipelineHeaders, type PlacedIssue } from "./lib/validation";
 import { buildPathIndex, conversationBadge, sortThreads, threadsByNode } from "./lib/conversation";
 import { classifyFiles, isFileId, laneKey, pipeKey, threadsByFile } from "./lib/files";
 import { fileSpecs, LANE_FOCUS_ID } from "./lib/fileLayout";
@@ -93,6 +95,7 @@ type Nav = ReturnType<typeof useRoute>["navigate"];
 function ReviewScreen({ pr, origin = null, viewer, theme, navigate }: { pr: PRRef | null; /** the cross-repo view this review was opened from */ origin?: ViewId | null; viewer: string; theme: ReturnType<typeof useTheme>; navigate?: Nav }) {
   const { state, reload, notice } = useReview(pr);
   const conversation = useConversation(pr); // in parallel with the review; never blocks the graph
+  const checks = useChecks(pr); // CI status, same; null in local mode
   const key = refKey(pr);
   const allRoute = pr ? browseRoute(origin, pr.repo) : null;
   const back = navigate && allRoute ? () => navigate(allRoute) : undefined;
@@ -128,7 +131,7 @@ function ReviewScreen({ pr, origin = null, viewer, theme, navigate }: { pr: PRRe
   return (
     <ReviewRefContext.Provider value={pr}>
       <CommentingProvider key={key} pr={pr} conversation={conversation} viewer={viewer} prUrl={state.result.review.pr.url}>
-        <Workspace review={state.result.review} banner={state.result.mock ? state.result.mockReason ?? mockReason() : undefined} theme={theme} nav={nav} conversation={conversation} />
+        <Workspace review={state.result.review} banner={state.result.mock ? state.result.mockReason ?? mockReason() : undefined} theme={theme} nav={nav} conversation={conversation} checks={checks} />
       </CommentingProvider>
       {notice && <div className="toast" role="status">{notice}</div>}
     </ReviewRefContext.Provider>
@@ -137,7 +140,7 @@ function ReviewScreen({ pr, origin = null, viewer, theme, navigate }: { pr: PRRe
 
 const PANEL_KEY = "breview:panel-width";
 
-function Workspace({ review, banner, theme, nav, conversation }: { review: Review; banner: string | undefined; theme: ReturnType<typeof useTheme>; nav: ReviewNav | null; conversation: ConversationHandle | null }) {
+function Workspace({ review, banner, theme, nav, conversation, checks }: { checks: ChecksHandle | null; review: Review; banner: string | undefined; theme: ReturnType<typeof useTheme>; nav: ReviewNav | null; conversation: ConversationHandle | null }) {
   const [mode, setMode] = useState<ScopeMode>("neighbours");
   const [pipelineId, setPipelineId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -145,6 +148,8 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
   const [filesOpen, setFilesOpen] = useState(false);
   const [convOpen, setConvOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [validationOpen, setValidationOpen] = useState(false);
+  const [onlyIssues, setOnlyIssues] = useState(false);
   const [focus, setFocus] = useState<FocusRequest | null>(null);
   const [panelWidth, setPanelWidth] = useState(() => {
     const v = Number(readStorage(PANEL_KEY));
@@ -165,7 +170,12 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
   const pipeById = useMemo(() => new Map(review.pipelines.map((p) => [p.id, p])), [review]);
   const stats = useMemo(() => pipelineStats(review.pipelines, review.nodes), [review]);
   const order = useMemo(() => changedOrder(review.nodes, review.edges), [review]);
-  const visible = useMemo(() => computeScope(review.nodes, adj, { mode, expanded, pipelineId }), [review, adj, mode, expanded, pipelineId]);
+  const scoped = useMemo(() => computeScope(review.nodes, adj, { mode, expanded, pipelineId }), [review, adj, mode, expanded, pipelineId]);
+  const issueCount = useMemo(() => countWithIssues(review.nodes), [review]);
+  // "Only with issues" lists every asset with an issue, not just those in the current scope: pre-existing issues sit on unchanged assets
+  const filterOn = onlyIssues && issueCount > 0;
+  const visible = useMemo(() => (filterOn ? nodesWithIssues(review.nodes, pipelineId) : scoped), [filterOn, review, pipelineId, scoped]);
+  const pipeIssues = useMemo(() => pipelineHeaders(review.validation), [review]);
   const hiddenCounts = useMemo(() => hiddenNeighbourCounts(visible, adj), [visible, adj]);
 
   const convData = conversation?.state.phase === "ready" ? conversation.state.data : null;
@@ -193,7 +203,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
 
   const classified = useMemo(() => classifyFiles(review.pipelines, review.otherFiles), [review]);
   const noAssetChanges = review.nodes.every((n) => !isChanged(n));
-  const filesShown = showFiles || noAssetChanges;
+  const filesShown = (showFiles || noAssetChanges) && !filterOn;
   const specs = useMemo(
     () => fileSpecs(classified, { show: filesShown, pipelineId, expanded: fileExpanded, laneCollapsed: laneCollapsed && !laneRevealed }),
     [classified, filesShown, pipelineId, fileExpanded, laneCollapsed, laneRevealed],
@@ -286,6 +296,20 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
       }
     },
     [setSelectedId, byId, visible, pipelineId, focusNode, revealFile],
+  );
+
+  /** From the validation popover: the asset of an issue, or the pipeline definition for a pipeline-level one. */
+  const jumpToIssue = useCallback(
+    (issue: PlacedIssue) => {
+      setValidationOpen(false);
+      if (issue.nodeId) {
+        select(issue.nodeId, { focus: true });
+        return;
+      }
+      const def = classified.definitions.get(issue.pipelineId);
+      if (def) select(def.id, { focus: true });
+    },
+    [select, classified],
   );
 
   const expand = useCallback((id: string) => setExpanded((prev) => new Set(prev).add(id)), []);
@@ -388,6 +412,8 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
         onOpenFiles={() => { setConvOpen(false); setFilesOpen(true); }}
         theme={theme.pref}
         onTheme={theme.cycle}
+        checks={checks}
+        validation={review.summary.validation ? { open: validationOpen, onOpenChange: setValidationOpen, onJump: jumpToIssue } : undefined}
         nav={
           nav && {
             ...nav,
@@ -443,6 +469,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
                   visibleCount={visible.size}
                   onPick={(id) => select(id, { focus: true })}
                   searchRef={searchRef}
+                  {...(issueCount > 0 ? { issueFilter: { on: filterOn, count: issueCount, onChange: setOnlyIssues } } : {})}
                 />
               )}
               <div className="graph-wrap">
@@ -457,7 +484,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
                   selectedId={selectedValid ? selectedId : null}
                   viewed={viewed}
                   focus={focus}
-                  fitKey={`${mode}|${pipelineId ?? ""}|${filesShown}`}
+                  fitKey={`${mode}|${pipelineId ?? ""}|${filesShown}|${filterOn}`}
                   fileSpecs={specs}
                   classified={classified}
                   onToggleKey={toggleKey}
@@ -465,6 +492,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
                   onFocusNode={focusNode}
                   onSelect={(id) => select(id)}
                   onExpand={expand}
+                  validation={{ pipelines: pipeIssues, onOpen: () => setValidationOpen(true) }}
                 />
                 <div className="kbd-hint muted small">j/k step through changes · / search{conversation ? " · c conversation" : ""}{nav ? " · o switch PR" : ""} · Esc close</div>
               </div>
@@ -504,6 +532,7 @@ function Workspace({ review, banner, theme, nav, conversation }: { review: Revie
                 downstream={downstream}
                 changedAncestors={whyAncestors}
                 threads={nodeThreads.get(selected.id) ?? []}
+                issues={issuesForNode(review.validation, selected.id)}
                 viewed={viewed.has(selected.id)}
                 onToggleViewed={() => toggle(selected.id)}
                 onSelect={(id) => select(id, { focus: true })}

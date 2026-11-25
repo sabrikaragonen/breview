@@ -31,6 +31,8 @@ interface Props {
   visibleCount: number;
   onPick: (id: string) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
+  /** "Only with issues": shown when validation found something; `count` assets have issues */
+  issueFilter?: { on: boolean; count: number; onChange: (on: boolean) => void };
 }
 
 export function GraphToolbar(p: Props) {
@@ -103,6 +105,11 @@ export function GraphToolbar(p: Props) {
       {p.hasFiles && (
         <button type="button" className={`btn toggle${p.showFiles ? " on" : ""}`} aria-pressed={p.showFiles} onClick={() => p.onShowFiles(!p.showFiles)} title="Show the changed files that are not assets as cards on the canvas">
           Files
+        </button>
+      )}
+      {p.issueFilter && (
+        <button type="button" className={`btn toggle${p.issueFilter.on ? " on" : ""}`} aria-pressed={p.issueFilter.on} onClick={() => p.issueFilter?.onChange(!p.issueFilter.on)} title="Show only the assets with validation issues">
+          Only with issues<span className="count">{p.issueFilter.count}</span>
         </button>
       )}
       <span className="muted small nodecount">{p.visibleCount} shown</span>

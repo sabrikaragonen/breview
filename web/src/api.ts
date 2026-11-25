@@ -2,6 +2,7 @@ import { ReviewCache, refKey } from "./lib/reviewCache";
 import { addComment, addReply, addThread, setResolved } from "./lib/conversationEdit";
 import { mockMarkdown } from "./lib/mockMarkdown";
 import type { AppConfig, Comment, Conversation, PRRef, PRStateFilter, PRSummary, ReposResult, RepoSummary, Review, ReviewStatus, SearchParams, SearchResult, Thread } from "./types";
+import { withMockValidation } from "./fixtures/validation";
 import { createManyRepos, fixtureRepos, inScope, mockRepoPRs } from "./fixtures/repos";
 
 export interface LoadResult {
@@ -299,7 +300,7 @@ async function loadFixture(kind: string): Promise<Review> {
   const mod = await import("./fixtures/review.json");
   // ?mock=manyfiles adds 300 changed files outside the assets, for the file lane's scale behaviour
   const { withManyFiles, withMockFiles } = await import("./fixtures/files");
-  const review = (kind === "manyfiles" ? withManyFiles : withMockFiles)(structuredClone(mod.default) as Review);
+  const review = withMockValidation((kind === "manyfiles" ? withManyFiles : withMockFiles)(structuredClone(mod.default) as Review), params().get("mockvalidation"));
   if (kind === "empty") {
     // a PR that only touches non-asset files
     return {

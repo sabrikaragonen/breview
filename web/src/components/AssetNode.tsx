@@ -3,7 +3,10 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import type { AssetNode as AssetNodeModel } from "../types";
 import { middleTruncate, STATUS_ICON, STATUS_LABEL } from "../lib/format";
 import type { ChangedFile } from "../lib/files";
+import type { PipelineIssueInfo } from "../lib/validation";
 import { FileIcon } from "./icons";
+import { PipelineValidationChip } from "./PipelineValidationChip";
+import { ValidationBadge } from "./ValidationBadge";
 
 export interface AssetNodeData extends Record<string, unknown> {
   asset: AssetNodeModel;
@@ -29,6 +32,9 @@ export interface PipelineGroupData extends Record<string, unknown> {
   row?: { x: number; y: number; width: number; total: number; hidden: number; expanded: boolean } | null;
   onToggleKey?: (key: string, expanded: boolean) => void;
   pipelineId?: string;
+  /** pipeline-level validation issues, or a validation that could not run */
+  validation?: PipelineIssueInfo;
+  onOpenValidation?: () => void;
 }
 export type GroupFlowNode = Node<PipelineGroupData, "pipelineGroup">;
 
@@ -132,6 +138,7 @@ function AssetNodeView({ data, selected }: NodeProps<AssetFlowNode>) {
         </button>
       )}
       <ThreadBadge threads={threads} />
+      <ValidationBadge issues={n.issues} />
       <Handle type="source" position={Position.Right} className="rf-handle" isConnectable={false} />
     </div>
   );
@@ -148,6 +155,7 @@ function GroupView({ data }: NodeProps<GroupFlowNode>) {
         {data.changed > 0 && <span className="pgroup-count">{data.changed} changed</span>}
         {data.orphan && <span className="pgroup-note">no asset changes</span>}
         {data.hasError && <span className="pgroup-warn" title="Parse errors in this pipeline">⚠ parse error</span>}
+        {data.validation && <PipelineValidationChip info={data.validation} onOpen={data.onOpenValidation} />}
         {def && (
           <button
             type="button"

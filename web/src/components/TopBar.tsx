@@ -3,6 +3,10 @@ import type { ThemePref } from "../hooks/useTheme";
 import type { PRRef } from "../types";
 import type { Route } from "../lib/route";
 import { PRSwitcher } from "./PRSwitcher";
+import { ChecksPill } from "./ChecksPill";
+import { ValidationChip } from "./ValidationChip";
+import type { ChecksHandle } from "../hooks/useChecks";
+import type { PlacedIssue } from "../lib/validation";
 
 /** PR navigation; absent in local mode (single review, no picker). */
 export interface TopBarNav {
@@ -29,11 +33,15 @@ interface Props {
   theme: ThemePref;
   onTheme: () => void;
   nav: TopBarNav | null;
+  /** CI status; null in local mode (hidden) */
+  checks?: ChecksHandle | null;
+  /** the validation chip's popover; jumping to an issue is up to the app */
+  validation?: { open: boolean; onOpenChange: (open: boolean) => void; onJump: (issue: PlacedIssue) => void };
 }
 
 const THEME_ICON: Record<ThemePref, string> = { system: "◐", light: "☀", dark: "☾" };
 
-export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesCount, conversation, onOpenFiles, theme, onTheme, nav }: Props) {
+export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesCount, conversation, onOpenFiles, theme, onTheme, nav, checks, validation }: Props) {
   const { pr, summary } = review;
   const a = summary.assets;
   const pct = total ? Math.round((reviewed / total) * 100) : 0;
@@ -64,12 +72,16 @@ export function TopBar({ review, reviewed, total, otherFiles, onGoToLane, filesC
           <span className="chip c-removed">{a.removed} removed</span>
           <span className="chip c-impacted">{a.impacted} impacted</span>
           <span className="chip">{summary.filesChanged} files</span>
+          {validation && (
+            <ValidationChip review={review} open={validation.open} onOpenChange={validation.onOpenChange} onJump={validation.onJump} pipelineName={(id) => review.pipelines.find((p) => p.id === id)?.name ?? id} />
+          )}
           {otherFiles > 0 && (
             <button type="button" className="chip chip-btn" onClick={onGoToLane} title="Jump to the changed files that are not part of an asset or a pipeline">
               {otherFiles} other file{otherFiles === 1 ? "" : "s"}
             </button>
           )}
         </div>
+        {checks && <ChecksPill checks={checks} />}
         <div className="progress" title={`${pct}% of changed assets and files marked viewed`}>
           <span className="small">
             {reviewed} / {total} reviewed
