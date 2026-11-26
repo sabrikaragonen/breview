@@ -6,7 +6,7 @@ const param = () => new URLSearchParams(window.location.search).get("mockupdate"
 /** ?mockupdate=available|downloading|error shows the chip with fixture data (no backend needed). */
 export const mockUpdateKind = (): string | null => {
   const k = param();
-  return k === "available" || k === "downloading" || k === "error" ? k : null;
+  return k === "available" || k === "downloading" || k === "error" || k === "updated" ? k : null;
 };
 
 export const MOCK_INFO: UpdateInfo = {
@@ -18,7 +18,10 @@ export const MOCK_INFO: UpdateInfo = {
   checkedAt: new Date().toISOString(),
 };
 
+const MOCK_UPDATED: UpdateInfo = { ...MOCK_INFO, current: "0.3.0", available: false, justUpdatedFrom: "0.2.0" };
+
 export async function fetchUpdateInfo(): Promise<UpdateInfo | null> {
+  if (mockUpdateKind() === "updated") return MOCK_UPDATED;
   if (mockUpdateKind()) return MOCK_INFO;
   try {
     const res = await fetch("/api/config");

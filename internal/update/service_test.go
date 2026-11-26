@@ -19,8 +19,8 @@ func TestDue(t *testing.T) {
 	}{
 		"never":            {time.Time{}, true},
 		"just now":         {now.Add(-time.Minute), false},
-		"23h59m":           {now.Add(-24*time.Hour + time.Minute), false},
-		"exactly 24h":      {now.Add(-24 * time.Hour), true},
+		"59m":              {now.Add(-time.Hour + time.Minute), false},
+		"exactly 1h":       {now.Add(-time.Hour), true},
 		"3 days":           {now.Add(-72 * time.Hour), true},
 		"slightly future":  {now.Add(10 * time.Minute), false},
 		"far future clock": {now.Add(48 * time.Hour), true},
@@ -90,7 +90,7 @@ func newService(src Source, current string) (*Service, *clock, *[]string) {
 	}, ck, &logs
 }
 
-func TestCheckIfDueCachesFor24h(t *testing.T) {
+func TestCheckIfDueCachesForAnHour(t *testing.T) {
 	dir := t.TempDir()
 	src := newFakeSource("0.3.0")
 	svc, ck, logs := newService(src, "0.2.0")
@@ -108,10 +108,10 @@ func TestCheckIfDueCachesFor24h(t *testing.T) {
 		t.Errorf("exactly one log line expected: %v", *logs)
 	}
 
-	ck.t = ck.t.Add(23 * time.Hour)
+	ck.t = ck.t.Add(59 * time.Minute)
 	svc.CheckIfDue(context.Background())
 	if src.count("latest") != 1 {
-		t.Errorf("checked again within 24 h: %v", src.calls)
+		t.Errorf("checked again within the hour: %v", src.calls)
 	}
 
 	// a new process (fresh Service) shares the cache through the config dir
@@ -125,11 +125,11 @@ func TestCheckIfDueCachesFor24h(t *testing.T) {
 		t.Errorf("the cached notice should still be logged: %v", *logs2)
 	}
 
-	ck.t = ck.t.Add(2 * time.Hour)
+	ck.t = ck.t.Add(2 * time.Minute)
 	src.rel.Tag = "v0.4.0"
 	svc2.CheckIfDue(context.Background())
 	if src.count("latest") != 2 || svc2.Info().Latest != "0.4.0" {
-		t.Errorf("after 24 h a new check is due: %v", src.calls)
+		t.Errorf("after an hour a new check is due: %v", src.calls)
 	}
 }
 
@@ -143,7 +143,7 @@ func TestCheckFailureCountsAsAttempt(t *testing.T) {
 	if src.count("latest") != 1 || svc.Info() != nil || len(*logs) != 0 {
 		t.Errorf("offline: %v %v %v", src.calls, svc.Info(), *logs)
 	}
-	ck.t = ck.t.Add(25 * time.Hour)
+	ck.t = ck.t.Add(61 * time.Minute)
 	src.latestErr = nil
 	svc.CheckIfDue(context.Background())
 	if svc.Info() == nil {

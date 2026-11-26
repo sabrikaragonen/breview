@@ -138,3 +138,15 @@ describe("runUpdate", () => {
     expect(out.kind === "error" && out.message).toContain("did not come back");
   });
 });
+
+describe("update toast", () => {
+  const base: UpdateInfo = { current: "0.3.1", latest: "0.3.1", available: false, checkedAt: "2026-06-10T00:00:00Z" };
+  it("shows once, only when the server reports an update in this launch", async () => {
+    const { shouldToast, toastKey } = await import("./update");
+    expect(shouldToast(null, false)).toBe(false);
+    expect(shouldToast(base, false)).toBe(false);
+    expect(shouldToast({ ...base, justUpdatedFrom: "0.3.0" }, false)).toBe(true);
+    expect(shouldToast({ ...base, justUpdatedFrom: "0.3.0" }, true)).toBe(false);
+    expect(toastKey(base)).toContain("0.3.1");
+  });
+});

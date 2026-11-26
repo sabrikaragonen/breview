@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useUpdate } from "../hooks/useUpdate";
 import { describeProgress, MANUAL_COMMAND, safeLink, tag } from "../lib/update";
 import { relativeTime } from "../lib/time";
+import { UpdateToast } from "./UpdateToast";
 
 /** A small "Update available" chip with a popover: release info, the manual command, and a one-click update. Renders nothing when there is no update. */
 export function UpdateChip() {
@@ -28,7 +29,8 @@ export function UpdateChip() {
     if (u.phase === "applying" || u.phase === "error") setOpen(true);
   }, [u.phase]);
 
-  if (!u.info || !u.visible) return null;
+  if (!u.info) return null;
+  if (!u.visible) return <UpdateToast info={u.info} />;
   const { info } = u;
   const applying = u.phase === "applying";
   const step = describeProgress(u.status?.state ?? "idle");
@@ -37,6 +39,7 @@ export function UpdateChip() {
 
   return (
     <div className="update-wrap" ref={root}>
+      <UpdateToast info={info} />
       <button type="button" className={`chip chip-btn update-chip${open ? " on" : ""}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="dialog" title={`breview ${tag(info.latest)} is available`}>
         <span className="update-dot" aria-hidden="true" />
         {applying ? `${step.label || "Updating"}…` : `Update available: ${tag(info.latest)}`}

@@ -48,7 +48,8 @@ Environment:
   BREVIEW_AI_CLAUDE_CMD, BREVIEW_AI_CODEX_CMD     path of the claude / codex CLI (default: on PATH)
   BREVIEW_AI_CLAUDE_MODEL, BREVIEW_AI_CODEX_MODEL model passed to the CLI (default: the CLI's own)
   BREVIEW_AI_TIMEOUT    seconds one AI summary may take (default 180)
-  BREVIEW_NO_UPDATE_CHECK  set to 1 to disable the background update check
+  BREVIEW_NO_UPDATE_CHECK  set to 1 to disable update checks and automatic updates
+  BREVIEW_NO_AUTO_UPDATE   set to 1 to keep the update notice but not update on start
 
 Flags:
 `
@@ -78,6 +79,7 @@ func run() error {
 	repoPath := fs.String("repo", "", "local mode: path to a git repository")
 	baseRef := fs.String("base", "", "local mode: base ref")
 	headRef := fs.String("head", "", "local mode: head ref")
+	noUpdate := fs.Bool("no-update", false, "do not update breview automatically on this launch")
 	showVersion := fs.Bool("version", false, "print version information and exit")
 	// Parse flags interspersed with positional args (`breview <pr> --no-open`).
 	var positional []string
@@ -119,6 +121,10 @@ func run() error {
 	}
 	if *asJSON && !local && len(positional) != 1 {
 		return errors.New("--json needs a PR argument")
+	}
+	su := newSelfUpdate(logf)
+	if !*asJSON {
+		su.auto(ctx, *noUpdate)
 	}
 	if err := preflight.Error(preflight.Check(ctx, preflight.DefaultEnv(os.Getenv), !local)); err != nil {
 		return err
@@ -272,7 +278,7 @@ func run() error {
 	}
 	serveCtx, stopServing := context.WithCancel(ctx)
 	defer stopServing()
-	su := newSelfUpdate(stopServing, logf)
+	su.cancel = stopServing
 	su.pinPort = *port == 0
 	opts.Update, opts.Restart = su.svc, su.restart
 	err = server.Serve(serveCtx, net.JoinHostPort(*host, strconv.Itoa(*port)), server.New(opts), func(a net.Addr) {

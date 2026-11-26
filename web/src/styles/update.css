@@ -15,3 +15,9 @@
 .update-progress .bar > span { display: block; height: 100%; background: var(--accent-fill); transition: width 300ms ease; }
 .update-error { color: var(--removed); background: var(--removed-bg); border-radius: var(--r-sm); padding: 6px 8px; overflow-wrap: anywhere; }
 .update-note { background: var(--surface); border-radius: var(--r-sm); padding: 6px 8px; }
+
+/* One-time toast after an automatic update. */
+.update-toast { position: fixed; top: 54px; right: 16px; z-index: 70; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow-pop); font-size: 13px; color: var(--text); }
+.update-toast a { color: var(--accent); text-decoration: none; font-size: 12px; }
+.update-toast a:hover { text-decoration: underline; }
+.update-toast .btn { height: 22px; min-width: 22px; }

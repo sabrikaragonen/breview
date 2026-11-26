@@ -113,3 +113,9 @@ const errMessage = (e: unknown): string => (e instanceof Error ? e.message : Str
 
 /** Only http(s) release links are rendered as links. */
 export const safeLink = (u: string | undefined): string | undefined => (u && /^https?:\/\//i.test(u) ? u : undefined);
+
+/** Key under which the "Updated to vX" toast was already shown in this browser session. */
+export const toastKey = (info: UpdateInfo): string => `breview:updated-toast:${info.current}`;
+
+/** The one-time toast after an update: only when the server says this launch was an update. */
+export const shouldToast = (info: UpdateInfo | null, seen: boolean): boolean => !!info && !!info.justUpdatedFrom && !seen;

@@ -97,23 +97,49 @@ package manager (Homebrew, Nix, a system path), it stops and tells you how to up
 re-running `install.sh` into a directory you own. Development builds (`dev`, `-dirty`, built from a git checkout) never
 self-update.
 
-**Update notice.** When the server starts it checks for a newer release in the background: it never delays startup,
-gives up after 5 seconds, runs at most once every 24 hours (the time and result are cached in `update-check.json` in the
-config directory) and writes one line to stderr when an update exists. The UI then shows a small "Update available"
-chip in the PR browser header and the review top bar; its popover shows the versions, a link to the release notes, the
-`breview update` command and an **Update and restart** button. The button downloads and verifies the release, replaces
-the binary and restarts the server in place (same arguments and port, no second browser tab); the page reloads when the
-new version answers. On Windows the server cannot restart itself: it tells you to restart breview. "Remind me later"
-hides the chip for 24 hours. breview never updates without that click or an explicit `breview update`, and the update
-endpoint only replaces the local binary; it never changes anything on GitHub.
+**Automatic update on start.** For release builds this is on by default. When you start the server (`breview`,
+`breview <pr>`, local mode; not `--version`, `--help`, `--json` or `breview update`) it first looks for a newer release
+and, if there is one, downloads it, verifies it, installs it and restarts itself into the new version with the same
+arguments. The browser is opened once, by the final process. On stderr:
 
-**Turning the check off:** set `BREVIEW_NO_UPDATE_CHECK=1`, or add `"updateCheck": false` to `config.json`:
-
-```json
-{ "updateCheck": false }
+```
+breview: 0.3.0 → 0.3.1: downloading…
+breview: updated to 0.3.1, restarting
 ```
 
-The check is also skipped for development builds and with `--json`. `breview update` still works when the check is off.
+It is built never to make startup fragile: the lookup gets about 2.5 seconds (if it is slower, breview starts normally
+and the lookup finishes in the background for the notice), download plus install get 60 seconds, and on any failure it
+prints one line and starts the version you have. The new binary is run once more after installing; if it does not report
+the expected version it is rolled back to the previous one (kept as `breview.old` until the next successful start). A
+re-exec'd process never updates again in the same launch. GitHub is asked at most once an hour: the startup lookup, the
+update notice and the 6-hourly re-check share one cache (`update-check.json` in the config directory, one timestamp).
+It does not run when the executable is not writable or is managed by a package manager (the notice is shown instead),
+and never for development builds or on Windows (the server cannot restart itself there).
+
+Switch it off for one launch with `breview --no-update`, or permanently with `BREVIEW_NO_AUTO_UPDATE=1` or
+`"autoUpdate": false` in `config.json`. `BREVIEW_NO_UPDATE_CHECK=1` / `"updateCheck": false` turns off all update
+checks, including this.
+
+```json
+{ "autoUpdate": false }
+```
+
+**What is verified.** The archive's SHA-256 must match the entry in the release's `checksums.txt`, and the extracted
+binary must report the release's version. This protects the integrity of the download; it is not a signature, so it does
+not defend against someone who can publish to the release itself.
+
+**Update notice.** While the server runs, the UI shows a small "Update available" chip in the PR browser header and
+the review top bar when a newer release exists. The check runs when the server starts (if the last one is over an hour
+old) and every 6 hours after that; it only refreshes the chip and **never restarts a running server**, because you may
+be mid-review with unsent comments. The popover shows the versions, a link to the release notes, the `breview update`
+command and an **Update and restart** button, which downloads and verifies the release, replaces the binary and
+restarts the server in place (same arguments and port, no second browser tab); the page reloads when the new version
+answers. On Windows the server cannot restart itself: it tells you to restart breview. "Remind me later" hides the chip
+for 24 hours. After any update, the UI shows a one-time "Updated to vX" note with a link to the release notes
+(`update.justUpdatedFrom` in `/api/config`). The update endpoint only replaces the local binary; it never changes
+anything on GitHub.
+
+`breview update` still works when checks or the automatic update are off.
 
 ## Usage
 
@@ -136,6 +162,7 @@ Opening a PR directly lands the browser on `/?repo=owner/repo&pr=123` and warms 
 | `--host` | `127.0.0.1` | address to listen on; keep it loopback (see Security) |
 | `--port` | `7878` | port to serve on |
 | `--no-open` | off | do not open the browser |
+| `--no-update` | off | do not update breview automatically on this launch |
 | `--json` | off | print the review JSON to stdout and exit (no server); needs a PR argument or local mode |
 | `--repo/--base/--head` | | local mode |
 | `--version` | | print version, commit and build date |
@@ -146,7 +173,8 @@ Opening a PR directly lands the browser on `/?repo=owner/repo&pr=123` and warms 
 | `BREVIEW_BRUIN_PATH` | path to the `bruin` binary to use (default: `bruin` on `PATH`) |
 | `BREVIEW_CACHE_DIR` | base directory for the cache (default: the OS user cache dir); breview uses `<dir>/breview` |
 | `BREVIEW_CONFIG_DIR` | base directory for the config file (default: the OS user config dir); breview uses `<dir>/breview` |
-| `BREVIEW_NO_UPDATE_CHECK` | `1` disables the background update check (see "Updating") |
+| `BREVIEW_NO_UPDATE_CHECK` | `1` disables all update checks and the automatic update (see "Updating") |
+| `BREVIEW_NO_AUTO_UPDATE` | `1` keeps the update notice but does not update on start |
 
 The default repo can also be set in `<UserConfigDir>/breview/config.json` (`~/Library/Application Support/breview/` on
 macOS, `~/.config/breview/` on Linux):
@@ -316,7 +344,7 @@ All errors are JSON `{"error": "..."}` with a 4xx/5xx status. `repo` must match 
 
 | Endpoint | Response |
 | --- | --- |
-| `GET /api/config` | `{defaultRepo, local, initial?: {repo, number}, viewer, version, update?}`; `update` is `{current, latest, available, publishedAt?, notesUrl?, checkedAt}` from the last release check (absent for development builds or when the check is disabled); `version` is the breview build version; `viewer` is the login of the authenticated GitHub user (`""` if unknown; resolved once in the background, never blocks startup) |
+| `GET /api/config` | `{defaultRepo, local, initial?: {repo, number}, viewer, version, update?}`; `update` is `{current, latest, available, publishedAt?, notesUrl?, checkedAt}` from the last release check (absent for development builds or when the check is disabled; `justUpdatedFrom` is the previous version when this launch followed an update); `version` is the breview build version; `viewer` is the login of the authenticated GitHub user (`""` if unknown; resolved once in the background, never blocks startup) |
 | `GET /api/prs?repo=&state=open\|merged\|closed\|all&q=&limit=50` | `{repo, prs: PRSummary[]}` via `gh pr list` (limit capped at 200; `repo` defaults to `defaultRepo`); every `PRSummary` carries `repo` (`owner/name`) |
 | `GET /api/repos[?refresh=1]` | `{viewer, repos: RepoSummary[], truncated}`: every repository you own, collaborate on or reach through an organisation (`nameWithOwner, owner, name, isPrivate, isFork, isArchived, description, pushedAt, openPRs, viewerPermission`), newest push first. GraphQL `viewer.repositories` by cursor, up to 1000 (`truncated` if more); open-PR counts are fetched in concurrent batches of 25 (selecting them in the paged list roughly doubles its cost). Cached in memory for 5 min, concurrent requests share one fetch. Cold: about 7 s for 220 repos |
 | `GET /api/search/prs?scope=review-requested\|authored\|involved\|all&state=open\|merged\|closed\|all&q=&limit=50[&refresh=1]` | `{prs: PRSummary[], truncated, scope}` (`scope` defaults to `review-requested`, `state` to `open`; limit capped at 200; unknown values 400). GitHub search, newest update first; `closed` excludes merged. See "PR search" below. Cached 30 s per scope+state+q+limit |

@@ -6,6 +6,8 @@ export interface UpdateInfo {
   publishedAt?: string;
   notesUrl?: string;
   checkedAt: string;
+  /** the previous version when this launch is the result of an update */
+  justUpdatedFrom?: string;
 }
 
 export type UpdateState = "idle" | "downloading" | "verifying" | "installing" | "restarting" | "error";

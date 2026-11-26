@@ -11,8 +11,11 @@ import (
 )
 
 const (
-	// CheckInterval is the minimum time between two background checks.
-	CheckInterval = 24 * time.Hour
+	// CheckInterval is the minimum time between two checks at startup (the
+	// automatic update and the passive notice share it and one timestamp).
+	CheckInterval = time.Hour
+	// PeriodicInterval is how often a running server re-checks for the notice.
+	PeriodicInterval = 6 * time.Hour
 	// CheckTimeout bounds a background check.
 	CheckTimeout = 5 * time.Second
 	// CacheFile is the check cache inside the config directory.
@@ -21,7 +24,9 @@ const (
 	EnvNoCheck = "BREVIEW_NO_UPDATE_CHECK"
 )
 
-// cacheFile is persisted between runs. AttemptedAt drives the 24 h limit (a
+// cacheFile is the one cache of release checks, shared by the startup
+// auto-update, the update notice and the periodic re-check. AttemptedAt is the
+// single timestamp that drives the hourly limit (a
 // failed attempt counts, so an offline machine is not retried on every start);
 // CheckedAt is the last successful check.
 type cacheFile struct {
@@ -82,28 +87,39 @@ func Due(attemptedAt, now time.Time) bool {
 	return d >= CheckInterval || d < -time.Hour
 }
 
-// Enabled reports whether background update checks are allowed: not disabled
-// by BREVIEW_NO_UPDATE_CHECK, nor by "updateCheck": false in <configDir>/config.json.
-func Enabled(getenv func(string) string, configDir string) bool {
-	switch strings.ToLower(strings.TrimSpace(getenv(EnvNoCheck))) {
+func envOn(getenv func(string) string, key string) bool {
+	switch strings.ToLower(strings.TrimSpace(getenv(key))) {
 	case "", "0", "false", "no":
-	default:
 		return false
 	}
-	if configDir == "" {
-		return true
+	return true
+}
+
+type userConfig struct {
+	UpdateCheck *bool `json:"updateCheck"`
+	AutoUpdate  *bool `json:"autoUpdate"`
+}
+
+func readUserConfig(dir string) userConfig {
+	var cfg userConfig
+	if dir == "" {
+		return cfg
 	}
-	data, err := os.ReadFile(filepath.Join(configDir, "config.json"))
-	if err != nil {
-		return true
+	if data, err := os.ReadFile(filepath.Join(dir, "config.json")); err == nil && json.Unmarshal(data, &cfg) != nil {
+		return userConfig{}
 	}
-	var cfg struct {
-		UpdateCheck *bool `json:"updateCheck"`
+	return cfg
+}
+
+// Enabled reports whether update checks are allowed: not disabled by
+// BREVIEW_NO_UPDATE_CHECK, nor by "updateCheck": false in <configDir>/config.json.
+// This switch disables everything, including the automatic update.
+func Enabled(getenv func(string) string, configDir string) bool {
+	if envOn(getenv, EnvNoCheck) {
+		return false
 	}
-	if json.Unmarshal(data, &cfg) != nil || cfg.UpdateCheck == nil {
-		return true
-	}
-	return *cfg.UpdateCheck
+	cfg := readUserConfig(configDir)
+	return cfg.UpdateCheck == nil || *cfg.UpdateCheck
 }
 
 // infoFrom turns cached check data into the API shape; nil when nothing is known.

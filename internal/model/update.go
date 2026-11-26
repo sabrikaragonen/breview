@@ -10,4 +10,6 @@ type UpdateInfo struct {
 	PublishedAt string    `json:"publishedAt,omitempty"`
 	NotesURL    string    `json:"notesUrl,omitempty"`
 	CheckedAt   time.Time `json:"checkedAt"`
+	// JustUpdatedFrom is the previous version when this launch is the result of an update (additive).
+	JustUpdatedFrom string `json:"justUpdatedFrom,omitempty"`
 }

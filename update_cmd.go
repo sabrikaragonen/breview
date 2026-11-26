@@ -62,10 +62,9 @@ type selfUpdate struct {
 	pinPort bool
 }
 
-func newSelfUpdate(cancel context.CancelFunc, logf func(string, ...any)) *selfUpdate {
+func newSelfUpdate(logf func(string, ...any)) *selfUpdate {
 	dir, _ := appdirs.Config()
 	return &selfUpdate{
-		cancel: cancel,
 		svc: &update.Service{
 			Source:       update.SourceFromEnv(os.Getenv),
 			Current:      version.Version,
@@ -73,6 +72,31 @@ func newSelfUpdate(cancel context.CancelFunc, logf func(string, ...any)) *selfUp
 			CheckEnabled: update.Enabled(os.Getenv, dir),
 			Logf:         logf,
 		},
+	}
+}
+
+// auto updates this binary at startup when allowed (see update.AutoEligible)
+// and re-execs the new one with the same arguments. It returns when nothing
+// was installed or anything failed: the caller then just starts normally. The
+// browser is not opened yet, so the final process opens it exactly once.
+func (u *selfUpdate) auto(ctx context.Context, noUpdate bool) {
+	dir, _ := appdirs.Config()
+	from := os.Getenv(update.EnvUpdatedFrom)
+	u.svc.UpdatedFrom = from
+	ok, _ := update.AutoEligible(update.AutoGate{Getenv: os.Getenv, ConfigDir: dir, NoUpdateFlag: noUpdate, Current: version.Version})
+	_ = os.Unsetenv(update.EnvUpdatedFrom) // do not leak into child processes
+	if !ok {
+		return
+	}
+	outcome, res := u.svc.AutoUpdate(ctx)
+	if outcome != update.AutoUpdated {
+		return
+	}
+	// Does not return when the new binary starts.
+	err := update.Restart(res.Path, append([]string{res.Path}, os.Args[1:]...), append(os.Environ(), update.EnvUpdatedFrom+"="+version.Version))
+	u.svc.Logf("could not restart into the new version (%v); restoring %s", err, version.Version)
+	if rerr := update.Rollback(res.Path); rerr != nil {
+		u.svc.Logf("could not restore the previous binary: %v (it is at %s)", rerr, res.OldPath)
 	}
 }
 
@@ -94,6 +118,7 @@ func (u *selfUpdate) started(ctx context.Context, a net.Addr) {
 		go update.CleanupOld("")
 	}
 	go u.svc.CheckIfDue(ctx)
+	go u.svc.Periodic(ctx, update.PeriodicInterval)
 }
 
 // reexec replaces this process with the installed update, if one was requested.
@@ -108,7 +133,7 @@ func (u *selfUpdate) reexec() error {
 	if p := u.port.Load(); u.pinPort && p != 0 {
 		args = append(args, fmt.Sprintf("--port=%d", p)) // the last --port wins
 	}
-	env := append(os.Environ(), update.EnvRestarted+"=1")
+	env := append(os.Environ(), update.EnvRestarted+"=1", update.EnvUpdatedFrom+"="+version.Version)
 	if err := update.Restart(*exe, args, env); err != nil {
 		return fmt.Errorf("the update is installed but breview could not restart itself (%w); start it again", err)
 	}

@@ -41,11 +41,19 @@ type Service struct {
 	ApplyFunc func(context.Context, ApplyOptions) (Result, error)
 	// CanRestart reports whether to restart after an update; nil uses RestartSupported.
 	CanRestart *bool
+	// PostVerify re-runs the installed binary after an automatic update; nil runs `--version`.
+	PostVerify func(context.Context, string) (string, error)
+	// CheckBudget and ApplyBudget override AutoCheckBudget and AutoApplyBudget (tests).
+	CheckBudget, ApplyBudget time.Duration
+	// UpdatedFrom is the version this launch was updated from ("" if none).
+	UpdatedFrom string
 
 	mu     sync.Mutex
 	cache  cacheFile
 	loaded bool
-	status Status
+	// checking is set while a release lookup is in flight.
+	checking bool
+	status   Status
 }
 
 func (s *Service) now() time.Time {
@@ -77,31 +85,74 @@ func (s *Service) Info() *model.UpdateInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.load()
-	return infoFrom(s.Current, s.cache)
+	info := infoFrom(s.Current, s.cache)
+	if info != nil {
+		info.JustUpdatedFrom = Normalize(s.UpdatedFrom)
+	}
+	return info
 }
 
-// Check queries the source now and caches the result.
-func (s *Service) Check(ctx context.Context) (*model.UpdateInfo, error) {
+// lookup queries the source and records the attempt in the cache.
+func (s *Service) lookup(ctx context.Context) (Release, error) {
 	s.mu.Lock()
 	s.load()
+	s.checking = true
 	s.mu.Unlock()
 	rel, err := s.Source.Latest(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.checking = false
 	if err != nil {
 		s.cache.AttemptedAt = s.now()
 		_ = saveCache(s.Dir, s.cache)
-		return nil, err
+		return Release{}, err
 	}
 	s.cache = cacheFromRelease(rel, s.now())
 	if err := saveCache(s.Dir, s.cache); err != nil {
 		s.logf("could not save the update check: %v", err)
 	}
+	return rel, nil
+}
+
+// Check queries the source now and caches the result.
+func (s *Service) Check(ctx context.Context) (*model.UpdateInfo, error) {
+	if _, err := s.lookup(ctx); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return infoFrom(s.Current, s.cache), nil
 }
 
+// Periodic re-checks every PeriodicInterval until ctx ends. It only refreshes
+// the notice: a running server is never restarted by it, since the user may
+// be mid-review with unsent comments.
+func (s *Service) Periodic(ctx context.Context, every time.Duration) {
+	if !s.CheckEnabled || !IsRelease(s.Current) {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			cctx, cancel := context.WithTimeout(ctx, CheckTimeout)
+			wasAvailable := false
+			if i := s.Info(); i != nil {
+				wasAvailable = i.Available
+			}
+			if _, err := s.Check(cctx); err == nil && !wasAvailable {
+				s.announce()
+			}
+			cancel()
+		}
+	}
+}
+
 // CheckIfDue runs a check when background checks are enabled, this is a
-// release build and the last attempt is over 24 h old. It blocks for at most
+// release build and the last attempt is over an hour old. It blocks for at most
 // CheckTimeout; call it from a goroutine.
 func (s *Service) CheckIfDue(ctx context.Context) {
 	if !s.CheckEnabled || !IsRelease(s.Current) {
@@ -109,8 +160,12 @@ func (s *Service) CheckIfDue(ctx context.Context) {
 	}
 	s.mu.Lock()
 	s.load()
-	due := Due(s.cache.AttemptedAt, s.now())
+	due := Due(s.cache.AttemptedAt, s.now()) && !s.checking // a startup check may still be in flight
+	busy := s.checking
 	s.mu.Unlock()
+	if busy {
+		return
+	}
 	if !due {
 		s.announce()
 		return
@@ -118,7 +173,7 @@ func (s *Service) CheckIfDue(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, CheckTimeout)
 	defer cancel()
 	if _, err := s.Check(ctx); err != nil {
-		return // offline or unauthenticated: stay quiet, retry in 24 h
+		return // offline or unauthenticated: stay quiet, retry in an hour
 	}
 	s.announce()
 }
