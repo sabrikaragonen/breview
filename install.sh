@@ -1,14 +1,14 @@
 #!/bin/sh
-# Install breview from the (private) GitHub release using the gh CLI.
+# Install breview from its GitHub release.
 #
-#   gh api -H "Accept: application/vnd.github.raw" repos/sabrikaragonen/breview/contents/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/sabrikaragonen/breview/main/install.sh | sh
 #   ./install.sh            # latest release
 #   ./install.sh v0.2.0     # a specific tag
 #
 # Environment:
 #   BREVIEW_INSTALL_DIR  where to put the binary (default: ~/.local/bin)
 #   BREVIEW_DIST_DIR     install from a local dist/ directory instead of
-#                        downloading (testing; no gh needed)
+#                        downloading (testing)
 set -eu
 
 REPO="sabrikaragonen/breview"
@@ -65,12 +65,33 @@ download() {
 			die "no breview_*_${os}_${arch}.tar.gz and checksums.txt in $BREVIEW_DIST_DIR"
 		return
 	fi
-	command -v gh >/dev/null 2>&1 || die "the GitHub CLI is required: https://cli.github.com (then run: gh auth login)"
+	# Public repository: plain HTTPS, no GitHub login needed.
+	if command -v curl >/dev/null 2>&1; then
+		[ -n "$tag" ] || tag="$(latest_tag)"
+		if [ -n "$tag" ]; then
+			base="https://github.com/$REPO/releases/download/$tag"
+			name="breview_${tag#v}_${os}_${arch}.tar.gz"
+			if curl -fsSL -o "$dir/$name" "$base/$name" && curl -fsSL -o "$dir/checksums.txt" "$base/checksums.txt"; then
+				return
+			fi
+			rm -f "$dir/$name" "$dir/checksums.txt"
+		fi
+	fi
+	# Private repository (or no curl): go through the gh CLI and the user's login.
+	command -v gh >/dev/null 2>&1 || die "could not download the release over HTTPS; if the repository is private install the GitHub CLI (https://cli.github.com) and run: gh auth login"
 	gh auth status >/dev/null 2>&1 || die "gh is not authenticated: run: gh auth login"
 	# shellcheck disable=SC2086
 	gh release download $tag --repo "$REPO" --dir "$dir" \
 		--pattern "breview_*_${os}_${arch}.tar.gz" --pattern checksums.txt ||
 		die "could not download the release from $REPO (do you have access to the repository?)"
+}
+
+# latest_tag prints the tag of the latest release, or nothing when it cannot be read anonymously.
+latest_tag() {
+	url="$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null)" || return 0
+	case "$url" in
+	*/releases/tag/*) printf '%s\n' "${url##*/}" ;;
+	esac
 }
 
 main() {

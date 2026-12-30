@@ -4,9 +4,8 @@ breview is a local app that makes reviewing GitHub PRs on [Bruin](https://github
 repos easier: it shows what changed in the asset lineage, the diff of each asset (code and definition split), and
 lets you read and write PR comments, all in one browser tab. It ships as a single CLI binary with the UI embedded.
 
-> Screenshot: _add `docs/screenshot.png` and reference it here._
-
-![breview screenshot placeholder](docs/screenshot.png)
+> **Status: early.** breview is a young tool. Reading and reviewing works well; posting comments and submitting
+> reviews to GitHub is new and lightly exercised, so check the result on GitHub the first few times you use it.
 
 ## Requirements
 
@@ -19,13 +18,12 @@ On startup breview checks all of these and prints one line per missing piece.
 ## Install
 
 You do not need Go or Node: every release ships a compiled binary for macOS, Linux and Windows on the
-[Releases page](https://github.com/sabrikaragonen/breview/releases). The repository is private, so you need read
-access to it and an authenticated `gh` (`gh auth login`).
+[Releases page](https://github.com/sabrikaragonen/breview/releases).
 
 ### One command (macOS, Linux)
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw" repos/sabrikaragonen/breview/contents/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/sabrikaragonen/breview/main/install.sh | sh
 ```
 
 This downloads the archive for your OS/arch and `checksums.txt` from the latest release, verifies the SHA-256 and
@@ -64,9 +62,6 @@ mkdir -p ~/.local/bin && mv breview ~/.local/bin/
 Or download the archive from the Releases page in a browser, unpack it and move `breview` somewhere on your `PATH`.
 On macOS a binary downloaded with a browser is quarantined; clear that once with
 `xattr -d com.apple.quarantine ~/.local/bin/breview`. On Windows, unzip and run `breview.exe` from a terminal.
-
-If the install command answers `404 Not Found`, your GitHub account has no access to this repository: ask the owner
-to add you as a collaborator.
 
 ### From source
 
@@ -473,4 +468,4 @@ make release VERSION=v0.1.0
 
 ## License
 
-Not decided yet; there is no LICENSE file.
+No license has been chosen yet, so there is no LICENSE file: the code is public to read, but no rights to reuse or redistribute it are granted until one is added.
