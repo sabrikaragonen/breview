@@ -7,12 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sabrikaragonen/breview/internal/auth"
 )
 
 // Validation severities as printed by `bruin validate -o json`.
@@ -43,9 +44,12 @@ type ValidateRunner func(ctx context.Context, bin string, args []string, dir str
 // ExecValidate is the real ValidateRunner. It disables telemetry so that a
 // review never talks to the network on bruin's behalf.
 func ExecValidate(ctx context.Context, bin string, args []string, dir string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd, cancel := auth.Command(ctx, auth.Bruin, bin, args...)
+	defer cancel()
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "TELEMETRY_OPTOUT=1")
+	if cmd.Env == nil { // local mode; hosted mode sets its own scrubbed environment
+		cmd.Env = append(os.Environ(), "TELEMETRY_OPTOUT=1")
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

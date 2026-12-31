@@ -12,11 +12,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/sabrikaragonen/breview/internal/auth"
 )
 
 // Fixed render window. Using the same dates on both sides keeps the output
@@ -51,7 +52,8 @@ func Asset(ctx context.Context, bin, pipelineDir, assetPath string, mode Mode, t
 		args = append(args, "--raw-query")
 	}
 	args = append(args, assetPath)
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd, done := auth.Command(ctx, auth.Bruin, bin, args...)
+	defer done()
 	cmd.Dir = pipelineDir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

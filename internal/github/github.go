@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sabrikaragonen/breview/internal/appdirs"
+	"github.com/sabrikaragonen/breview/internal/auth"
 	"github.com/sabrikaragonen/breview/internal/gitx"
 	"github.com/sabrikaragonen/breview/internal/model"
 )
@@ -51,7 +52,8 @@ func ParseRef(s string) (PRRef, error) {
 }
 
 func gh(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd, cancel := auth.Command(ctx, auth.Gh, "gh", args...)
+	defer cancel()
 	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -59,7 +61,8 @@ func gh(ctx context.Context, dir string, args ...string) ([]byte, error) {
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, errors.New("the GitHub CLI (gh) was not found on PATH; install it from https://cli.github.com and run `gh auth login`")
 		}
-		return nil, fmt.Errorf("gh %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		auth.Note(ctx, stderr.String())
+		return nil, fmt.Errorf("gh %s: %w: %s", strings.Join(args, " "), err, auth.Redact(ctx, strings.TrimSpace(stderr.String())))
 	}
 	return stdout.Bytes(), nil
 }
@@ -247,6 +250,13 @@ func cloneOnce(ctx context.Context, repo gitx.Repo, slug string, logf func(strin
 	logf("cloning %s into %s (first run only)", slug, repo.Dir)
 	if err := os.MkdirAll(filepath.Dir(repo.Dir), 0o755); err != nil {
 		return fmt.Errorf("create cache dir: %w", err)
+	}
+	if auth.IsHosted() {
+		// Plain git, so the token travels the same way as for every fetch.
+		if err := gitx.Clone(ctx, "https://github.com/"+slug+".git", repo.Dir); err != nil {
+			return fmt.Errorf("clone repository: %w", err)
+		}
+		return nil
 	}
 	if _, err := gh(ctx, "", "repo", "clone", slug, repo.Dir); err != nil {
 		return fmt.Errorf("clone repository: %w", err)

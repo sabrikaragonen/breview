@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sabrikaragonen/breview/internal/auth"
 	"github.com/sabrikaragonen/breview/internal/github"
 	"github.com/sabrikaragonen/breview/internal/model"
 )
@@ -77,6 +78,15 @@ func (c *ttlCache[V]) get(ctx context.Context, key string, ttl time.Duration, re
 						}
 					}
 				}
+				for len(c.entries) >= maxSearchEntries { // many users: drop the oldest
+					oldest := ""
+					for k, e := range c.entries {
+						if oldest == "" || e.at.Before(c.entries[oldest].at) {
+							oldest = k
+						}
+					}
+					delete(c.entries, oldest)
+				}
 				c.entries[key] = cached[V]{val: f.val, at: time.Now()}
 			}
 			c.mu.Unlock()
@@ -122,6 +132,15 @@ func (c *ttlCache[V]) seed(key string, val V, at time.Time) {
 }
 
 const reposKey = "repos"
+
+// userKey makes a cache key private to the user of ctx. Outside hosted mode
+// there is no token and the key is unchanged.
+func userKey(ctx context.Context, key string) string {
+	if o := auth.Owner(ctx); o != "" {
+		return o + "\x00" + key
+	}
+	return key
+}
 
 // repoCacheFile is the on-disk form of the repository list.
 type repoCacheFile struct {
@@ -174,16 +193,17 @@ func (s *srv) fetchRepos(ctx context.Context) (model.RepoList, error) {
 // as is, marked stale, while one shared refresh runs in the background: with
 // hundreds of repositories a fresh read takes several seconds.
 func (s *srv) repoList(ctx context.Context, refresh bool) (model.RepoList, error) {
+	rkey := userKey(ctx, reposKey)
 	if !refresh {
-		if l, at, ok := s.repos.peek(reposKey); ok && time.Since(at) >= reposTTL {
+		if l, at, ok := s.repos.peek(rkey); ok && time.Since(at) >= reposTTL {
 			go func() {
-				_, _ = s.repos.get(context.WithoutCancel(ctx), reposKey, reposTTL, true, s.fetchRepos)
+				_, _ = s.repos.get(context.WithoutCancel(ctx), rkey, reposTTL, true, s.fetchRepos)
 			}()
 			l.Stale = true
 			return l, nil
 		}
 	}
-	return s.repos.get(ctx, reposKey, reposTTL, refresh, s.fetchRepos)
+	return s.repos.get(ctx, rkey, reposTTL, refresh, s.fetchRepos)
 }
 
 func (s *srv) reposHandler(w http.ResponseWriter, r *http.Request) {
@@ -233,7 +253,7 @@ func (s *srv) searchPRs(w http.ResponseWriter, r *http.Request) {
 	}
 	refresh := q.Get("refresh") == "1"
 	key := strings.Join([]string{p.Scope, p.State, strconv.Itoa(p.Limit), p.Text}, "\x00")
-	res, err := s.searches.get(r.Context(), key, searchTTL, refresh, func(ctx context.Context) (model.PRSearchResult, error) {
+	res, err := s.searches.get(r.Context(), userKey(r.Context(), key), searchTTL, refresh, func(ctx context.Context) (model.PRSearchResult, error) {
 		var repos model.RepoList
 		if p.Scope == "all" && s.o.Repos != nil {
 			var err error

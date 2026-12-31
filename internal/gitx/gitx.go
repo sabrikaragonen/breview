@@ -6,10 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 
+	"github.com/sabrikaragonen/breview/internal/auth"
 	"github.com/sabrikaragonen/breview/internal/model"
 )
 
@@ -51,7 +54,8 @@ func (r Repo) lock() func() {
 
 func (r Repo) run(ctx context.Context, args ...string) (string, error) {
 	full := append([]string{"-C", r.Dir, "-c", "core.quotepath=off"}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd, cancel := auth.Command(ctx, auth.Git, "git", full...)
+	defer cancel()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -59,9 +63,29 @@ func (r Repo) run(ctx context.Context, args ...string) (string, error) {
 		if errors.Is(err, exec.ErrNotFound) {
 			return "", errors.New("git was not found on PATH; please install git")
 		}
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		auth.Note(ctx, stderr.String())
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, auth.Redact(ctx, strings.TrimSpace(stderr.String())))
 	}
 	return stdout.String(), nil
+}
+
+// Clone clones url into dir, which must not exist. It clones next to dir and
+// renames, so that a killed or failed clone never leaves a half repository.
+func Clone(ctx context.Context, url, dir string) error {
+	tmp, err := os.MkdirTemp(filepath.Dir(dir), ".clone-*")
+	if err != nil {
+		return fmt.Errorf("create clone dir: %w", err)
+	}
+	defer os.RemoveAll(tmp)
+	cmd, cancel := auth.Command(ctx, auth.GitClone, "git", "clone", "--quiet", "--", url, tmp)
+	defer cancel()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		auth.Note(ctx, stderr.String())
+		return fmt.Errorf("git clone %s: %w: %s", url, err, auth.Redact(ctx, strings.TrimSpace(stderr.String())))
+	}
+	return os.Rename(tmp, dir)
 }
 
 // Rev resolves a ref to a full commit SHA.

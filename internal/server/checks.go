@@ -27,7 +27,7 @@ func checksHandler(s *srv, fetch ChecksFetcher) http.HandlerFunc {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		c, err := cache.get(r.Context(), key.String(), checksTTL, r.URL.Query().Get("refresh") == "1",
+		c, err := cache.get(r.Context(), userKey(r.Context(), key.String()), checksTTL, r.URL.Query().Get("refresh") == "1",
 			func(ctx context.Context) (model.Checks, error) { return fetch(ctx, key.Repo, key.Number) })
 		if err != nil {
 			if r.Context().Err() == nil {

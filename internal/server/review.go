@@ -186,7 +186,7 @@ type conversationResponse struct {
 // resolves late is still right. An unknown viewer yields viewerDidAuthor=false (GitHub's own refusal then decides).
 func (s *srv) forViewer(r *http.Request, conv model.Conversation) conversationResponse {
 	out := conversationResponse{Conversation: conv}
-	login := s.viewer.get(r.Context(), viewerWait)
+	login := s.login(r.Context())
 	if login == "" {
 		return out
 	}

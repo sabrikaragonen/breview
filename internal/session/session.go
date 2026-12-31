@@ -112,25 +112,62 @@ type Manager struct {
 	compute ComputeFunc
 	head    HeadFunc
 
+	iso Isolation
+
 	mu      sync.Mutex
 	entries map[Key]cached
-	flights map[Key]*flight
-	status  map[Key]*Status
+	flights map[scoped]*flight
+	status  map[scoped]*Status
+}
+
+// Isolation adapts a Manager to many users (hosted mode). Computed entries stay
+// shared, so the caller of Review, Peek and StatusFor must have proven that the
+// user can read the repository. Set it before the first use.
+type Isolation struct {
+	// Owner identifies the user of a request; computations in flight and their
+	// progress are private to it.
+	Owner func(context.Context) string
+	// Carry hands the user of a request to the computation it starts.
+	Carry func(base, caller context.Context) context.Context
+	// Valid reports whether a cached entry is still usable.
+	Valid func(Entry) bool
+	// MaxEntries and MaxStatus bound the memory held.
+	MaxEntries, MaxStatus int
+}
+
+// Isolate turns on per-user isolation. A cached review is then no longer served
+// when the head check fails: the failure may mean the user lost access.
+func (m *Manager) Isolate(i Isolation) { m.iso = i }
+
+type scoped struct {
+	key   Key
+	owner string
+}
+
+func (m *Manager) scope(ctx context.Context, key Key) scoped {
+	if m.iso.Owner == nil {
+		return scoped{key: key}
+	}
+	return scoped{key: key, owner: m.iso.Owner(ctx)}
 }
 
 // NewManager creates a Manager. Computations run on ctx, not on request contexts.
 func NewManager(ctx context.Context, compute ComputeFunc, head HeadFunc) *Manager {
 	return &Manager{
 		ctx: ctx, compute: compute, head: head,
-		entries: map[Key]cached{}, flights: map[Key]*flight{}, status: map[Key]*Status{},
+		entries: map[Key]cached{}, flights: map[scoped]*flight{}, status: map[scoped]*Status{},
 	}
 }
 
 // Status returns a copy of the progress of key.
-func (m *Manager) Status(key Key) Status {
+func (m *Manager) Status(key Key) Status { return m.StatusFor(context.Background(), key) }
+
+// StatusFor is Status for the user of ctx.
+func (m *Manager) StatusFor(ctx context.Context, key Key) Status {
+	sk := m.scope(ctx, key)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	st := m.status[key]
+	st := m.status[sk]
 	if st == nil {
 		return Status{State: StateIdle, Log: []string{}}
 	}
@@ -142,8 +179,14 @@ func (m *Manager) Peek(key Key) (Entry, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c, ok := m.entries[key]
+	if ok && !m.usable(c.entry) {
+		delete(m.entries, key)
+		return Entry{}, false
+	}
 	return c.entry, ok
 }
+
+func (m *Manager) usable(e Entry) bool { return m.iso.Valid == nil || m.iso.Valid(e) }
 
 // Review returns the review for key, computing it when missing, stale (the PR
 // head moved) or when refresh is set. Concurrent calls share one computation;
@@ -152,7 +195,8 @@ func (m *Manager) Review(ctx context.Context, key Key, refresh bool) (Entry, err
 	if err := ValidKey(key); err != nil {
 		return Entry{}, err
 	}
-	if f := m.running(key); f != nil {
+	sk := m.scope(ctx, key)
+	if f := m.running(sk); f != nil {
 		return m.wait(ctx, f)
 	}
 	var version string
@@ -160,7 +204,7 @@ func (m *Manager) Review(ctx context.Context, key Key, refresh bool) (Entry, err
 	if m.head != nil {
 		v, md, err := m.head(ctx, key)
 		if err != nil {
-			if c, ok := m.cachedEntry(key); ok && !refresh {
+			if c, ok := m.cachedEntry(key); ok && !refresh && m.iso.Owner == nil {
 				return c.entry, nil // serve the stale review rather than fail
 			}
 			return Entry{}, err
@@ -168,25 +212,42 @@ func (m *Manager) Review(ctx context.Context, key Key, refresh bool) (Entry, err
 		version, meta = v, md
 	}
 	m.mu.Lock()
-	if c, ok := m.entries[key]; ok && !refresh && c.version == version {
+	if c, ok := m.entries[key]; ok && !refresh && c.version == version && m.usable(c.entry) {
 		m.mu.Unlock()
 		return c.entry, nil
 	}
-	f := m.flights[key]
+	f := m.flights[sk]
 	if f == nil {
 		f = &flight{done: make(chan struct{})}
-		m.flights[key] = f
-		m.status[key] = &Status{State: StateRunning, Log: []string{}}
-		go m.run(key, version, meta, refresh, f)
+		m.flights[sk] = f
+		m.pruneStatus()
+		m.status[sk] = &Status{State: StateRunning, Log: []string{}}
+		base := m.ctx
+		if m.iso.Carry != nil {
+			base = m.iso.Carry(base, ctx)
+		}
+		go m.run(base, sk, version, meta, refresh, f)
 	}
 	m.mu.Unlock()
 	return m.wait(ctx, f)
 }
 
-func (m *Manager) running(key Key) *flight {
+func (m *Manager) running(sk scoped) *flight {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.flights[key]
+	return m.flights[sk]
+}
+
+// pruneStatus drops finished progress records above MaxStatus. m.mu is held.
+func (m *Manager) pruneStatus() {
+	if m.iso.MaxStatus <= 0 || len(m.status) < m.iso.MaxStatus {
+		return
+	}
+	for k, st := range m.status {
+		if st.State != StateRunning {
+			delete(m.status, k)
+		}
+	}
 }
 
 func (m *Manager) cachedEntry(key Key) (cached, bool) {
@@ -205,11 +266,11 @@ func (m *Manager) wait(ctx context.Context, f *flight) (Entry, error) {
 	}
 }
 
-func (m *Manager) logf(key Key, format string, args ...any) {
+func (m *Manager) logf(sk scoped, format string, args ...any) {
 	line := fmt.Sprintf(format, args...)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if st := m.status[key]; st != nil {
+	if st := m.status[sk]; st != nil {
 		st.Message = line
 		if len(st.Log) >= maxLog {
 			st.Log = st.Log[1:]
@@ -218,7 +279,8 @@ func (m *Manager) logf(key Key, format string, args ...any) {
 	}
 }
 
-func (m *Manager) run(key Key, version string, meta any, refresh bool, f *flight) {
+func (m *Manager) run(base context.Context, sk scoped, version string, meta any, refresh bool, f *flight) {
+	key := sk.key
 	var (
 		entry Entry
 		err   error
@@ -229,20 +291,26 @@ func (m *Manager) run(key Key, version string, meta any, refresh bool, f *flight
 				err = fmt.Errorf("panic computing review: %v", r)
 			}
 		}()
-		entry, err = m.compute(context.WithValue(m.ctx, refreshKey{}, refresh), key, meta, func(format string, args ...any) { m.logf(key, format, args...) })
+		entry, err = m.compute(context.WithValue(base, refreshKey{}, refresh), key, meta, func(format string, args ...any) { m.logf(sk, format, args...) })
 	}()
 	m.mu.Lock()
 	if err != nil {
 		if errors.Is(err, context.Canceled) && m.ctx.Err() != nil {
 			err = errors.New("server is shutting down")
 		}
-		st := m.status[key]
+		st := m.status[sk]
 		st.State, st.Message = StateError, err.Error()
 	} else {
+		if _, ok := m.entries[key]; !ok && m.iso.MaxEntries > 0 && len(m.entries) >= m.iso.MaxEntries {
+			for k := range m.entries { // any one: entries are cheap to rebuild from the disk cache
+				delete(m.entries, k)
+				break
+			}
+		}
 		m.entries[key] = cached{entry: entry, version: version}
-		m.status[key].State = StateDone
+		m.status[sk].State = StateDone
 	}
-	delete(m.flights, key)
+	delete(m.flights, sk)
 	f.entry, f.err = entry, err
 	m.mu.Unlock()
 	close(f.done)

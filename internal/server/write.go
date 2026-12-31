@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sabrikaragonen/breview/internal/auth"
 	"github.com/sabrikaragonen/breview/internal/github"
 	"github.com/sabrikaragonen/breview/internal/model"
 	"github.com/sabrikaragonen/breview/internal/session"
@@ -29,21 +30,40 @@ const requestHeader = "X-Breview"
 // name, or the --host name, on the server's port), an Origin allow-list, CORS for the dev origins,
 // and for state-changing methods the custom header and JSON content type.
 func guard(port int, extraHost string, next http.Handler) http.Handler {
+	return guardWith(guardRules{
+		host:    func(h string) bool { return allowedHost(h, port, extraHost) },
+		cors:    func(o string) bool { return allowedOrigins[o] },
+		same:    sameOrigin,
+		headers: "Content-Type, " + requestHeader,
+	}, next)
+}
+
+// guardRules are the mode-specific parts of the guard: the accepted Host
+// headers, the cross-origin dev origins, what counts as same-origin and the
+// request headers a preflight allows.
+type guardRules struct {
+	host    func(host string) bool
+	cors    func(origin string) bool
+	same    func(origin, host string) bool
+	headers string
+}
+
+func guardWith(rules guardRules, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !allowedHost(r.Host, port, extraHost) {
+		if !rules.host(r.Host) {
 			writeErr(w, http.StatusForbidden, "forbidden: unexpected Host header")
 			return
 		}
 		if o := r.Header.Get("Origin"); o != "" {
-			if !allowedOrigins[o] && !sameOrigin(o, r.Host) {
+			if !rules.cors(o) && !rules.same(o, r.Host) {
 				writeErr(w, http.StatusForbidden, "forbidden: cross-origin request")
 				return
 			}
-			if allowedOrigins[o] {
+			if rules.cors(o) {
 				w.Header().Set("Access-Control-Allow-Origin", o)
 				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, "+requestHeader)
+				w.Header().Set("Access-Control-Allow-Headers", rules.headers)
 			}
 		}
 		switch r.Method {
@@ -141,12 +161,18 @@ type configResponse struct {
 	Viewer string `json:"viewer"`
 	// Update is the cached release check (additive; absent when disabled or a development build).
 	Update *model.UpdateInfo `json:"update,omitempty"`
+	// Hosted and AuthRequired are only set in hosted mode.
+	Hosted       bool `json:"hosted,omitempty"`
+	AuthRequired bool `json:"authRequired,omitempty"`
 }
 
 func (s *srv) config(w http.ResponseWriter, r *http.Request) {
 	resp := configResponse{Config: s.o.Config}
+	if s.gate != nil {
+		resp.Hosted, resp.AuthRequired = true, true
+	}
 	if !s.o.Config.Local {
-		resp.Viewer = s.viewer.get(r.Context(), viewerWait)
+		resp.Viewer = s.login(r.Context())
 	}
 	if s.o.Update != nil {
 		resp.Update = s.o.Update.Info()
@@ -154,10 +180,22 @@ func (s *srv) config(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// login is the GitHub user a request acts as, "" when unknown.
+func (s *srv) login(ctx context.Context) string {
+	if s.gate != nil {
+		return auth.Login(ctx)
+	}
+	return s.viewer.get(ctx, viewerWait)
+}
+
 // invalidate drops the cached conversation of a PR (and fences in-flight fetches).
 func (s *srv) invalidate(key session.Key) {
 	s.mu.Lock()
-	delete(s.convs, key)
+	for k := range s.convs {
+		if k.Key == key {
+			delete(s.convs, k)
+		}
+	}
 	s.gen[key]++
 	s.mu.Unlock()
 }
@@ -228,6 +266,10 @@ func (s *srv) begin(w http.ResponseWriter, r *http.Request, available bool, dst 
 	key, err := dst.key()
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
+		return session.Key{}, false
+	}
+	// The repository is in the body here, so the gate could not check it.
+	if s.gate != nil && !s.gate.canRead(w, r, key.Repo) {
 		return session.Key{}, false
 	}
 	return key, true

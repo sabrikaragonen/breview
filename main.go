@@ -50,6 +50,7 @@ Environment:
   BREVIEW_AI_TIMEOUT    seconds one AI summary may take (default 180)
   BREVIEW_NO_UPDATE_CHECK  set to 1 to disable update checks and automatic updates
   BREVIEW_NO_AUTO_UPDATE   set to 1 to keep the update notice but not update on start
+  BREVIEW_HOSTED, BREVIEW_PUBLIC_URL, PORT   hosted mode, see docs/hosting.md
 
 Flags:
 `
@@ -80,6 +81,8 @@ func run() error {
 	baseRef := fs.String("base", "", "local mode: base ref")
 	headRef := fs.String("head", "", "local mode: head ref")
 	noUpdate := fs.Bool("no-update", false, "do not update breview automatically on this launch")
+	hostedMode := fs.Bool("hosted", os.Getenv("BREVIEW_HOSTED") == "1", "serve many users, each sending their own GitHub token (see docs/hosting.md)")
+	publicURL := fs.String("public-url", os.Getenv("BREVIEW_PUBLIC_URL"), "hosted mode: the URL users open (required unless --host is loopback)")
 	showVersion := fs.Bool("version", false, "print version information and exit")
 	// Parse flags interspersed with positional args (`breview <pr> --no-open`).
 	var positional []string
@@ -111,6 +114,15 @@ func run() error {
 	defer stop()
 	logf := func(f string, a ...any) { fmt.Fprintf(os.Stderr, "breview: "+f+"\n", a...) }
 
+	if *hostedMode {
+		if *repoPath != "" || *baseRef != "" || *headRef != "" || *asJSON || len(positional) > 0 {
+			return errors.New("--hosted takes no PR or repository argument and no --repo, --base, --head or --json")
+		}
+		portSet := false
+		fs.Visit(func(f *flag.Flag) { portSet = portSet || f.Name == "port" })
+		return runHosted(ctx, hostedFlags{host: *host, port: *port, portSet: portSet, publicURL: *publicURL}, logf)
+	}
+
 	local := *repoPath != ""
 	if local && (*baseRef == "" || *headRef == "" || len(positional) > 0) {
 		return errors.New("local mode needs --repo, --base and --head (and no PR argument)")
@@ -136,43 +148,7 @@ func run() error {
 	if cacheErr != nil {
 		logf("persistent review cache disabled (%v)", cacheErr)
 	}
-	// computePR does not hold a repo-wide lock: the clone-mutating git steps
-	// (fetch, worktree add/remove) lock individually, so parsing of different
-	// PRs of one repo runs concurrently in their own worktree directories.
-	computePR := func(ctx context.Context, key session.Key, meta any, logf func(string, ...any)) (session.Entry, error) {
-		info, ok := meta.(github.PRInfo)
-		if !ok {
-			t0 := time.Now()
-			var err error
-			if info, err = github.GetPR(ctx, github.PRRef{Repo: key.Repo, Number: key.Number}); err != nil {
-				return session.Entry{}, err
-			}
-			logf("loaded PR metadata (%.2fs)", time.Since(t0).Seconds())
-		}
-		lock := func() func() { return repoLocks.Lock(key.Repo) }
-		repo, pr, err := github.Prepare(ctx, info, lock, logf)
-		if err != nil {
-			return session.Entry{}, err
-		}
-		if cacheErr == nil && !session.Refreshing(ctx) {
-			if mb, err := repo.MergeBase(ctx, pr.BaseSha, pr.HeadSha); err == nil {
-				if rev, ok := diskCache.Load(key.Repo, key.Number, pr.HeadSha, mb); ok {
-					logf("loaded review from the disk cache")
-					return session.Entry{Review: rev, Read: repo.Show, Git: &repo}, nil
-				}
-			}
-		}
-		rev, err := review.Run(ctx, repo, pr, logf)
-		if err != nil {
-			return session.Entry{}, err
-		}
-		if cacheErr == nil {
-			if err := diskCache.Store(key.Repo, key.Number, rev.PR.HeadSha, rev.PR.MergeBaseSha, rev); err != nil {
-				logf("could not write the disk cache: %v", err)
-			}
-		}
-		return session.Entry{Review: rev, Read: repo.Show, Git: &repo}, nil
-	}
+	computePR := newComputePR(&repoLocks, diskCache, cacheErr == nil)
 
 	opts := server.Options{}
 	opts.Config.Version = version.Version
@@ -226,41 +202,7 @@ func run() error {
 			}
 			return printJSON(e.Review)
 		}
-		opts.Sessions = session.NewManager(ctx, computePR, func(ctx context.Context, k session.Key) (string, any, error) {
-			info, err := github.GetPR(ctx, github.PRRef{Repo: k.Repo, Number: k.Number})
-			return info.HeadSha, info, err
-		})
-		opts.ListPRs = github.ListPRs
-		opts.Checks = func(ctx context.Context, repo string, number int) (model.Checks, error) {
-			return github.GetChecks(ctx, github.RunGraphQL, repo, number)
-		}
-		opts.Conversation = func(ctx context.Context, repo string, number int) (model.Conversation, error) {
-			return github.GetConversation(ctx, github.RunGraphQL, repo, number)
-		}
-		gql := github.RunGraphQL
-		opts.Repos = func(ctx context.Context) (model.RepoList, error) { return github.ListRepos(ctx, gql) }
-		if d, err := appdirs.Cache(); err == nil {
-			opts.ReposCacheFile = filepath.Join(d, "repos.json")
-		}
-		opts.SearchPRs = func(ctx context.Context, p github.SearchParams, repos model.RepoList) (model.PRSearchResult, error) {
-			return github.SearchPRs(ctx, gql, p, repos)
-		}
-		opts.AddComment = func(ctx context.Context, repo string, n int, body string) (model.Comment, error) {
-			return github.AddComment(ctx, gql, repo, n, body)
-		}
-		opts.AddThread = func(ctx context.Context, repo string, n int, t model.NewThread) (model.Thread, error) {
-			return github.AddThread(ctx, gql, repo, n, t)
-		}
-		opts.ReplyThread = func(ctx context.Context, repo string, n int, threadID, body string) (model.Comment, error) {
-			return github.ReplyToThread(ctx, gql, repo, n, threadID, body)
-		}
-		opts.ResolveThread = func(ctx context.Context, _ string, _ int, threadID string, resolved bool) (model.ThreadResolution, error) {
-			return github.ResolveThread(ctx, gql, threadID, resolved)
-		}
-		opts.SubmitReview = func(ctx context.Context, repo string, n int, in model.ReviewSubmission) (model.ReviewResult, error) {
-			return github.SubmitReview(ctx, gql, repo, n, in)
-		}
-		opts.Viewer = func(ctx context.Context) (string, error) { return github.Viewer(ctx, gql) }
+		wireGitHub(ctx, &opts, computePR)
 	}
 
 	static, err := staticFS()
@@ -296,6 +238,86 @@ func run() error {
 		return err
 	}
 	return su.reexec()
+}
+
+// newComputePR returns the computation behind one review in PR mode.
+func newComputePR(repoLocks *session.KeyedMutex, diskCache review.DiskCache, useDisk bool) session.ComputeFunc {
+	// computePR does not hold a repo-wide lock: the clone-mutating git steps
+	// (fetch, worktree add/remove) lock individually, so parsing of different
+	// PRs of one repo runs concurrently in their own worktree directories.
+	return func(ctx context.Context, key session.Key, meta any, logf func(string, ...any)) (session.Entry, error) {
+		info, ok := meta.(github.PRInfo)
+		if !ok {
+			t0 := time.Now()
+			var err error
+			if info, err = github.GetPR(ctx, github.PRRef{Repo: key.Repo, Number: key.Number}); err != nil {
+				return session.Entry{}, err
+			}
+			logf("loaded PR metadata (%.2fs)", time.Since(t0).Seconds())
+		}
+		lock := func() func() { return repoLocks.Lock(key.Repo) }
+		repo, pr, err := github.Prepare(ctx, info, lock, logf)
+		if err != nil {
+			return session.Entry{}, err
+		}
+		if useDisk && !session.Refreshing(ctx) {
+			if mb, err := repo.MergeBase(ctx, pr.BaseSha, pr.HeadSha); err == nil {
+				if rev, ok := diskCache.Load(key.Repo, key.Number, pr.HeadSha, mb); ok {
+					logf("loaded review from the disk cache")
+					return session.Entry{Review: rev, Read: repo.Show, Git: &repo}, nil
+				}
+			}
+		}
+		rev, err := review.Run(ctx, repo, pr, logf)
+		if err != nil {
+			return session.Entry{}, err
+		}
+		if useDisk {
+			if err := diskCache.Store(key.Repo, key.Number, rev.PR.HeadSha, rev.PR.MergeBaseSha, rev); err != nil {
+				logf("could not write the disk cache: %v", err)
+			}
+		}
+		return session.Entry{Review: rev, Read: repo.Show, Git: &repo}, nil
+	}
+}
+
+// wireGitHub connects the PR-mode endpoints to GitHub.
+func wireGitHub(ctx context.Context, opts *server.Options, computePR session.ComputeFunc) {
+	opts.Sessions = session.NewManager(ctx, computePR, func(ctx context.Context, k session.Key) (string, any, error) {
+		info, err := github.GetPR(ctx, github.PRRef{Repo: k.Repo, Number: k.Number})
+		return info.HeadSha, info, err
+	})
+	opts.ListPRs = github.ListPRs
+	opts.Checks = func(ctx context.Context, repo string, number int) (model.Checks, error) {
+		return github.GetChecks(ctx, github.RunGraphQL, repo, number)
+	}
+	opts.Conversation = func(ctx context.Context, repo string, number int) (model.Conversation, error) {
+		return github.GetConversation(ctx, github.RunGraphQL, repo, number)
+	}
+	gql := github.RunGraphQL
+	opts.Repos = func(ctx context.Context) (model.RepoList, error) { return github.ListRepos(ctx, gql) }
+	if d, err := appdirs.Cache(); err == nil {
+		opts.ReposCacheFile = filepath.Join(d, "repos.json")
+	}
+	opts.SearchPRs = func(ctx context.Context, p github.SearchParams, repos model.RepoList) (model.PRSearchResult, error) {
+		return github.SearchPRs(ctx, gql, p, repos)
+	}
+	opts.AddComment = func(ctx context.Context, repo string, n int, body string) (model.Comment, error) {
+		return github.AddComment(ctx, gql, repo, n, body)
+	}
+	opts.AddThread = func(ctx context.Context, repo string, n int, t model.NewThread) (model.Thread, error) {
+		return github.AddThread(ctx, gql, repo, n, t)
+	}
+	opts.ReplyThread = func(ctx context.Context, repo string, n int, threadID, body string) (model.Comment, error) {
+		return github.ReplyToThread(ctx, gql, repo, n, threadID, body)
+	}
+	opts.ResolveThread = func(ctx context.Context, _ string, _ int, threadID string, resolved bool) (model.ThreadResolution, error) {
+		return github.ResolveThread(ctx, gql, threadID, resolved)
+	}
+	opts.SubmitReview = func(ctx context.Context, repo string, n int, in model.ReviewSubmission) (model.ReviewResult, error) {
+		return github.SubmitReview(ctx, gql, repo, n, in)
+	}
+	opts.Viewer = func(ctx context.Context) (string, error) { return github.Viewer(ctx, gql) }
 }
 
 // newAIService wires the AI summary feature: the agent CLIs found on PATH and

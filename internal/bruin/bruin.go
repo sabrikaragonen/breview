@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/sabrikaragonen/breview/internal/auth"
 )
 
 type Upstream struct {
@@ -186,7 +188,8 @@ func Parse(ctx context.Context, root, dir string) (*Pipeline, error) {
 
 func parse(ctx context.Context, bin, root, dir string, extra ...string) (*Pipeline, error) {
 	args := append([]string{"internal", "parse-pipeline"}, extra...)
-	cmd := exec.CommandContext(ctx, bin, append(args, dir)...)
+	cmd, cancel := auth.Command(ctx, auth.Bruin, bin, append(args, dir)...)
+	defer cancel()
 	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

@@ -473,6 +473,10 @@ make release VERSION=v0.1.0
 Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems
 privately as described in [SECURITY.md](SECURITY.md).
 
+## Hosting for a team
+
+`breview --hosted` serves many users, each with their own GitHub token. See [docs/hosting.md](docs/hosting.md).
+
 ## License
 
 breview is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 Sabri Karagonen.

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sabrikaragonen/breview/internal/ai"
+	"github.com/sabrikaragonen/breview/internal/auth"
 	"github.com/sabrikaragonen/breview/internal/model"
 	"github.com/sabrikaragonen/breview/internal/session"
 )
@@ -99,6 +100,10 @@ type Options struct {
 	Update Updater
 	// Restart is called with the new executable once an update is installed (the server then re-execs it).
 	Restart func(exe string)
+	// Hosted, when set, serves many users, each with their own GitHub token. It
+	// turns off AI summaries, self-update, the default repository and the
+	// on-disk repository cache.
+	Hosted *Hosted
 }
 
 var allowedOrigins = map[string]bool{
@@ -113,7 +118,14 @@ const (
 
 // New builds the HTTP handler.
 func New(o Options) http.Handler {
-	s := &srv{o: o, convs: map[session.Key]convEntry{}, gen: map[session.Key]int{}, viewer: &viewerCache{fetch: o.Viewer}}
+	if o.Hosted != nil {
+		o.AI, o.Update, o.Restart, o.Local, o.Viewer = nil, nil, nil, nil, nil
+		o.ReposCacheFile, o.Config.DefaultRepo, o.Config.Initial, o.Config.Local = "", "", nil, false
+	}
+	s := &srv{o: o, convs: map[convKey]convEntry{}, gen: map[session.Key]int{}, viewer: &viewerCache{fetch: o.Viewer}}
+	if o.Hosted != nil {
+		s.gate = newGate(*o.Hosted, o.Config.Version)
+	}
 	s.loadRepoCache()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.config)
@@ -146,7 +158,16 @@ func New(o Options) http.Handler {
 			mux.Handle("/", spa(o.Static))
 		}
 	}
+	if s.gate != nil {
+		return s.gate.handler(o.Port, mux)
+	}
 	return guard(o.Port, o.Host, mux)
+}
+
+// convKey keys the conversation cache; owner is "" outside hosted mode.
+type convKey struct {
+	session.Key
+	owner string
 }
 
 type convEntry struct {
@@ -157,7 +178,8 @@ type convEntry struct {
 type srv struct {
 	o     Options
 	mu    sync.Mutex
-	convs map[session.Key]convEntry
+	convs map[convKey]convEntry
+	gate  *gate // nil outside hosted mode
 	// gen counts invalidations per PR so a conversation fetch that started
 	// before a write cannot re-cache its stale result.
 	gen    map[session.Key]int
@@ -255,7 +277,7 @@ func (s *srv) entry(w http.ResponseWriter, r *http.Request, refresh bool) (sessi
 		if r.Context().Err() != nil {
 			return session.Entry{}, false // client went away
 		}
-		writeErr(w, http.StatusBadGateway, err.Error())
+		writeFailure(w, err)
 		return session.Entry{}, false
 	}
 	return e, true
@@ -278,13 +300,14 @@ func (s *srv) conversation(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	ck := convKey{key, auth.Owner(r.Context())}
 	ttl := s.o.ConversationTTL
 	if ttl <= 0 {
 		ttl = conversationTTL
 	}
 	if r.URL.Query().Get("refresh") != "1" {
 		s.mu.Lock()
-		e, ok := s.convs[key]
+		e, ok := s.convs[ck]
 		s.mu.Unlock()
 		if ok && time.Since(e.at) < ttl {
 			writeJSON(w, http.StatusOK, s.forViewer(r, e.conv))
@@ -303,7 +326,14 @@ func (s *srv) conversation(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	if s.gen[key] == gen {
-		s.convs[key] = convEntry{conv: conv, at: time.Now()}
+		if s.gate != nil { // other users' entries would otherwise pile up
+			for k, e := range s.convs {
+				if time.Since(e.at) >= ttl {
+					delete(s.convs, k)
+				}
+			}
+		}
+		s.convs[ck] = convEntry{conv: conv, at: time.Now()}
 	}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, s.forViewer(r, conv))
@@ -319,7 +349,7 @@ func (s *srv) status(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, session.Status{State: session.StateDone, Log: []string{}})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.o.Sessions.Status(key))
+	writeJSON(w, http.StatusOK, s.o.Sessions.StatusFor(r.Context(), key))
 }
 
 func (s *srv) file(w http.ResponseWriter, r *http.Request) {
