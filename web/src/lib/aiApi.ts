@@ -1,4 +1,5 @@
 import { ApiError, mockKind } from "../api";
+import { apiFetch } from "./apiFetch";
 import type { PRRef } from "../types";
 import type { AIJob, AIProviders, AIScope } from "../types/ai";
 import { mockAIScenario, mockCancel, mockLookup, mockPoll, mockProviders, mockStart } from "./aiMock";
@@ -41,7 +42,7 @@ function query(ref: PRRef | null, scope: AIScope, nodeId: string, provider: stri
 async function send(method: "POST" | "DELETE", path: string, body?: unknown): Promise<AIJob> {
   let res: Response;
   try {
-    res = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-Breview": "1" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await apiFetch(path, { method, headers: { "Content-Type": "application/json", "X-Breview": "1" }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch (err) {
     throw new ApiError(`Could not reach the server: ${err instanceof Error ? err.message : String(err)}`, 0);
   }
@@ -56,7 +57,7 @@ export async function fetchProviders(signal?: AbortSignal): Promise<AIProviders>
     return mockProviders(mockScenario());
   }
   try {
-    const res = await fetch("/api/ai/providers", { signal });
+    const res = await apiFetch("/api/ai/providers", { signal });
     if (!res.ok) return { providers: [], default: "" };
     const p = (await res.json()) as Partial<AIProviders>;
     return { providers: p.providers ?? [], default: p.default ?? "" };
@@ -72,7 +73,7 @@ export async function lookupSummary(ref: PRRef | null, scope: AIScope, nodeId: s
     await sleep(120, signal);
     return mockLookup(scope, nodeId, provider);
   }
-  const res = await fetch(`/api/ai/summary?${query(ref, scope, nodeId, provider)}`, { signal });
+  const res = await apiFetch(`/api/ai/summary?${query(ref, scope, nodeId, provider)}`, { signal });
   if (!res.ok) throw await failure(res, "GET /api/ai/summary");
   return (await res.json()) as AIJob;
 }
@@ -93,7 +94,7 @@ export async function pollSummary(jobId: string, signal: AbortSignal): Promise<A
     if (!j) throw new ApiError("unknown job (the server may have restarted)", 404);
     return j;
   }
-  const res = await fetch(`/api/ai/summary?jobId=${encodeURIComponent(jobId)}`, { signal });
+  const res = await apiFetch(`/api/ai/summary?jobId=${encodeURIComponent(jobId)}`, { signal });
   if (!res.ok) throw await failure(res, "GET /api/ai/summary");
   return (await res.json()) as AIJob;
 }

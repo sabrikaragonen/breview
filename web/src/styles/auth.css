@@ -1,0 +1,17 @@
+/* Hosted mode: the sign-in screen and the account controls in the top bars. */
+.signin { height: 100%; overflow: auto; display: flex; padding: 24px 16px; box-sizing: border-box; background: var(--surface); }
+.signin-card { margin: auto; width: 100%; max-width: 440px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); }
+.signin-card h1 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+.signin-card p { margin: 0; }
+.signin-card form { display: flex; flex-direction: column; gap: 6px; }
+.signin-row { display: flex; gap: 8px; }
+.signin-row .btn { height: 32px; padding: 0 14px; }
+.signin-note { background: var(--modified-bg); color: var(--modified); border-radius: var(--r-sm); padding: 6px 8px; }
+.signin-error { overflow-wrap: anywhere; }
+.signin-help { border-top: 1px solid var(--border-soft); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.signin-help h2 { margin: 0; font-size: 13px; }
+.signin-help ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.signin-help a { color: var(--accent); }
+.account { display: inline-flex; align-items: center; gap: 8px; flex: none; white-space: nowrap; }
+.account-login { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 899px) { .account-login { display: none; } }

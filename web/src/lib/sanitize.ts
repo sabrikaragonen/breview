@@ -50,6 +50,16 @@ function configure(): void {
 }
 
 /**
+ * diff2html escapes the file names and lines it is given; this is the second lock, because the diff is untrusted and
+ * hosted mode keeps a token in localStorage. Its own markup (tables, classes, ids, data attributes, icons) survives.
+ */
+export function sanitizeDiffHtml(html: string): string {
+  if (!html) return "";
+  configure();
+  return DOMPurify.sanitize(html);
+}
+
+/**
  * Makes GitHub-rendered HTML safe to inject: no scripts, styles, forms, frames or event handlers; links open in a
  * new tab with `noopener noreferrer`; relative GitHub links become absolute. Task-list checkboxes stay, disabled.
  */

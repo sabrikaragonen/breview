@@ -1,6 +1,7 @@
 import { ReviewCache, refKey } from "./lib/reviewCache";
 import { addComment, addReply, addThread, setResolved } from "./lib/conversationEdit";
 import { mockMarkdown } from "./lib/mockMarkdown";
+import { apiFetch } from "./lib/apiFetch";
 import type { ReviewResult, SubmitPayload } from "./types/review";
 import type { AppConfig, Comment, Conversation, PRRef, PRStateFilter, PRSummary, ReposResult, RepoSummary, Review, ReviewStatus, SearchParams, SearchResult, Thread } from "./types";
 import { withMockValidation } from "./fixtures/validation";
@@ -91,7 +92,7 @@ export async function fetchConfig(): Promise<ConfigResult> {
   // ?mockdefault=none: no configured default repo
   if (params().get("mock")) return { config: { defaultRepo: params().get("mockdefault") === "none" ? "" : "acme/data-platform", local: false, viewer: MOCK_VIEWER }, mock: true };
   try {
-    const res = await fetch("/api/config");
+    const res = await apiFetch("/api/config");
     if (res.status === 404 && !import.meta.env.DEV) {
       // an older backend that only knows the single local review
       return { config: { defaultRepo: "", local: true }, mock: false };
@@ -99,7 +100,8 @@ export async function fetchConfig(): Promise<ConfigResult> {
     if (!res.ok) throw await httpError(res, "GET /api/config");
     return { config: (await res.json()) as AppConfig, mock: false };
   } catch (err) {
-    if (import.meta.env.DEV) {
+    // a refused token is an answer from a live server, not a reason to show mock data
+    if (import.meta.env.DEV && !(err instanceof ApiError && err.status === 401)) {
       fallbackReason = `Backend unreachable (${err instanceof Error ? err.message : String(err)}), showing mock data`;
       return { config: { defaultRepo: "acme/data-platform", local: false, viewer: MOCK_VIEWER }, mock: true };
     }
@@ -131,7 +133,7 @@ export async function fetchPRs(
     rememberTitles(repo, prs);
     return { repo, prs: prs.slice(0, limit) };
   }
-  const res = await fetch(url("/api/prs", { repo, state, q: q.trim(), limit }), { signal });
+  const res = await apiFetch(url("/api/prs", { repo, state, q: q.trim(), limit }), { signal });
   if (!res.ok) throw await httpError(res, "GET /api/prs");
   const body = (await res.json()) as { repo: string; prs: PRSummary[] | null };
   const prs = (body.prs ?? []).map((p) => (p.repo ? p : { ...p, repo: body.repo || repo }));
@@ -201,7 +203,7 @@ export async function fetchRepos(opts: { signal: AbortSignal; refresh?: boolean 
     if (params().get("mockrepos") === "error") throw new ApiError("GitHub GraphQL request failed: 502 Bad Gateway (mock)", 502);
     return { viewer: MOCK_VIEWER, repos: mockRepoList(kind), truncated: kind === "manyrepos" };
   }
-  const res = await fetch(url("/api/repos", { refresh: opts.refresh ? 1 : undefined }), { signal: opts.signal });
+  const res = await apiFetch(url("/api/repos", { refresh: opts.refresh ? 1 : undefined }), { signal: opts.signal });
   if (!res.ok) throw await httpError(res, "GET /api/repos");
   const body = (await res.json()) as Partial<ReposResult>;
   return { viewer: body.viewer ?? "", repos: body.repos ?? [], truncated: body.truncated ?? false };
@@ -223,7 +225,7 @@ export async function searchPRs(p: SearchParams, opts: { signal?: AbortSignal; r
     rememberTitles("", prs);
     return { prs, truncated: hits.length > prs.length, scope: p.scope };
   }
-  const res = await fetch(url("/api/search/prs", { scope: p.scope, state: p.state, q: p.q.trim(), limit: p.limit, refresh: opts.refresh ? 1 : undefined }), { signal: opts.signal });
+  const res = await apiFetch(url("/api/search/prs", { scope: p.scope, state: p.state, q: p.q.trim(), limit: p.limit, refresh: opts.refresh ? 1 : undefined }), { signal: opts.signal });
   if (!res.ok) throw await httpError(res, "GET /api/search/prs");
   const body = (await res.json()) as Partial<SearchResult>;
   const prs = body.prs ?? [];
@@ -268,7 +270,7 @@ export async function loadReview(ref: PRRef | null, opts: { signal: AbortSignal;
     }
     return { review, mock: true, mockReason: mockReason() };
   }
-  const res = await fetch(url("/api/review", { ...refQuery(ref), refresh: opts.refresh ? 1 : undefined }), { signal: opts.signal });
+  const res = await apiFetch(url("/api/review", { ...refQuery(ref), refresh: opts.refresh ? 1 : undefined }), { signal: opts.signal });
   if (!res.ok) throw await httpError(res, "GET /api/review");
   return { review: (await res.json()) as Review, mock: false };
 }
@@ -288,7 +290,7 @@ export async function fetchStatus(ref: PRRef | null, signal: AbortSignal): Promi
     const log = MOCK_STEPS.slice(0, n).map((s, i) => `[${String(i * 1.7 + 0.2).slice(0, 4)}s] ${s}`);
     return { state: "running", message: `${MOCK_STEPS[n - 1]}…`, log };
   }
-  const res = await fetch(url("/api/status", refQuery(ref)), { signal });
+  const res = await apiFetch(url("/api/status", refQuery(ref)), { signal });
   if (!res.ok) throw await httpError(res, "GET /api/status");
   const s = (await res.json()) as Partial<ReviewStatus>;
   return { state: s.state ?? "idle", message: s.message ?? "", log: s.log ?? [] };
@@ -321,7 +323,7 @@ export async function fetchFile(path: string, side: "base" | "head", ref: PRRef 
   if (mockKind()) {
     return `-- mock file content (backend not connected)\n-- ${side}:${path}\n\nSELECT 1 AS placeholder\n`;
   }
-  const res = await fetch(url("/api/file", { ...refQuery(ref), path, side }));
+  const res = await apiFetch(url("/api/file", { ...refQuery(ref), path, side }));
   if (!res.ok) throw new Error(`GET /api/file failed: ${res.status} ${res.statusText}${await safeText(res)}`);
   return res.text();
 }
@@ -352,7 +354,7 @@ export async function fetchConversation(ref: PRRef, opts: { signal: AbortSignal;
     const base: Conversation = { ...freshen(structuredClone(mod.default) as Conversation), viewerDidAuthor: params().get("mockwrite") === "ownpr" };
     return (mockEdits.get(refKey(ref)) ?? []).reduce<Conversation>((c, edit) => edit(c), base);
   }
-  const res = await fetch(url("/api/conversation", { ...refQuery(ref), refresh: opts.refresh ? 1 : undefined }), { signal: opts.signal });
+  const res = await apiFetch(url("/api/conversation", { ...refQuery(ref), refresh: opts.refresh ? 1 : undefined }), { signal: opts.signal });
   if (!res.ok) throw await httpError(res, "GET /api/conversation");
   const c = (await res.json()) as Conversation;
   return { ...c, comments: c.comments ?? [], threads: c.threads ?? [] };
@@ -364,7 +366,7 @@ export async function fetchConversation(ref: PRRef, opts: { signal: AbortSignal;
 async function postJSON<T>(path: string, body: unknown): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Breview": "1" }, body: JSON.stringify(body) });
+    res = await apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Breview": "1" }, body: JSON.stringify(body) });
   } catch (err) {
     throw new ApiError(`Could not reach the server: ${err instanceof Error ? err.message : String(err)}`, 0);
   }

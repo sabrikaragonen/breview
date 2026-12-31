@@ -13,6 +13,7 @@ import { SidebarIcon } from "./icons";
 import { PRPane, type PaneSelection } from "./PRPane";
 import { RepoSidebar } from "./RepoSidebar";
 import { UpdateChip } from "./UpdateChip";
+import { Account } from "./Account";
 
 interface Props {
   route: Route;
@@ -117,6 +118,7 @@ export function PRBrowser({ route, defaultRepo, banner, navigate, theme, onTheme
         <button type="button" className="btn icon" onClick={onTheme} title={`Theme: ${theme} (click to change)`} aria-label={`Theme: ${theme}. Click to change`}>
           {THEME_ICON[theme]}
         </button>
+        <Account />
       </header>
       {banner && <div className="warn-banner" role="alert">{banner}</div>}
       <div className="browser-body">

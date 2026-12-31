@@ -8,6 +8,7 @@ import type { AIQuestion } from "../types/ai";
 import { AIConsent } from "./AIConsent";
 import { AIContext, type AIControls } from "./AIContext";
 import { useCommenting } from "./CommentingContext";
+import { useHosted } from "./HostedContext";
 import { usePendingReview } from "./PendingReviewContext";
 
 interface Pending {
@@ -15,8 +16,15 @@ interface Pending {
   resolve: (provider: string | null) => void;
 }
 
+type Props = { pr: PRRef | null; review: Review; children: ReactNode };
+
+/** AI summaries run a CLI on the user's own machine: a hosted server has none, so nothing is mounted or asked for there. */
+export function AIProvider(props: Props) {
+  return useHosted() ? <>{props.children}</> : <LocalAIProvider {...props} />;
+}
+
 /** Owns the AI summary state of one review: providers, consent, the whole-PR run, the drawer and the stepping order. */
-export function AIProvider({ pr, review, children }: { pr: PRRef | null; review: Review; children: ReactNode }) {
+function LocalAIProvider({ pr, review, children }: Props) {
   const providers = useAIProviders();
   const [preferred, setPreferred] = useState(readPreferredProvider);
   const [pending, setPending] = useState<Pending | null>(null);
