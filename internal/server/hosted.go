@@ -244,7 +244,9 @@ func (g *gate) login(ctx context.Context, token, hash string) (string, error) {
 		g.mu.Unlock()
 		return l.name, nil
 	}
-	allowed := g.fresh.take(newTokenRate, newTokenBurst, now)
+	// A token verified before does not compete with unknown ones, so that a
+	// flood of made-up tokens cannot lock existing users out.
+	allowed := ok || g.fresh.take(newTokenRate, newTokenBurst, now)
 	g.mu.Unlock()
 	if !allowed {
 		return "", errTooMany

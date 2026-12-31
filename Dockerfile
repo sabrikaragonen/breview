@@ -30,15 +30,6 @@ RUN set -eux; \
     install -d -o breview -g breview /data /data/cache /data/config
 COPY --from=build /out/breview /usr/local/bin/breview
 USER breview
-# bruin downloads its SQL parser on first use: do that now, so that the first
-# review does not wait for it (and does not need network access for it).
-RUN set -eux; \
-    mkdir -p /tmp/warm/p/assets; cd /tmp/warm; git init -q .; \
-    printf 'name: warm\n' > p/pipeline.yml; \
-    printf '/* @bruin\nname: a.b\ntype: duckdb.sql\n@bruin */\nselect 1 as x\n' > p/assets/b.sql; \
-    TELEMETRY_OPTOUT=1 bruin internal parse-pipeline --column-lineage p > out.json; \
-    grep -q '"a.b"' out.json; \
-    rm -rf /tmp/warm
 ENV BREVIEW_HOSTED=1 \
     BREVIEW_CACHE_DIR=/data/cache \
     BREVIEW_CONFIG_DIR=/data/config \

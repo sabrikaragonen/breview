@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/sabrikaragonen/breview/internal/auth"
 	"github.com/sabrikaragonen/breview/internal/github"
@@ -249,6 +250,24 @@ func TestHostedRateLimit(t *testing.T) {
 	}
 	if w := call(h, "GET", "/api/config", tokenB, ""); w.Code != 200 {
 		t.Errorf("another token is limited too: %d", w.Code)
+	}
+}
+
+func TestHostedUnknownTokensDoNotLockOutKnownOnes(t *testing.T) {
+	f := &fakeGitHub{}
+	g := newGate(Hosted{Authenticate: f.authenticate}, "")
+	if _, err := g.login(context.Background(), tokenA, auth.Hash(tokenA)); err != nil {
+		t.Fatal(err)
+	}
+	g.fresh = bucket{at: time.Now().Add(time.Hour)} // exhausted
+	l := g.logins[auth.Hash(tokenA)]
+	l.at = l.at.Add(-2 * authTTL)
+	g.logins[auth.Hash(tokenA)] = l
+	if name, err := g.login(context.Background(), tokenA, auth.Hash(tokenA)); name != "alice" || err != nil {
+		t.Errorf("known token: %q %v", name, err)
+	}
+	if _, err := g.login(context.Background(), tokenB, auth.Hash(tokenB)); err != errTooMany {
+		t.Errorf("unknown token: %v", err)
 	}
 }
 

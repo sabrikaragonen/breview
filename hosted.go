@@ -67,8 +67,8 @@ func loadHostedSettings(f hostedFlags, getenv func(string) string) (hostedSettin
 	s.rate = float64(num("BREVIEW_RATE_LIMIT", 10))
 	s.rateBurst = num("BREVIEW_RATE_BURST", 60)
 	s.subprocessTimeout = seconds("BREVIEW_SUBPROCESS_TIMEOUT", 120)
-	s.cloneTimeout = seconds("BREVIEW_CLONE_TIMEOUT", 300)
-	s.runTimeout = seconds("BREVIEW_REVIEW_TIMEOUT", 600)
+	s.cloneTimeout = seconds("BREVIEW_CLONE_TIMEOUT", 900)
+	s.runTimeout = seconds("BREVIEW_REVIEW_TIMEOUT", 1200)
 	s.cacheMaxBytes = int64(num("BREVIEW_CACHE_MAX_MB", 5120)) << 20
 	if f.publicURL != "" {
 		u, err := url.Parse(f.publicURL)

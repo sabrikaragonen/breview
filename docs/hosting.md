@@ -28,6 +28,10 @@ names on the listen port). A health check that uses another host name gets 403;
 
 Run one instance: rate limits and access checks live in memory.
 
+The first review of a repository clones it in full. For a large repository that
+takes minutes and the request stays open meanwhile: raise the proxy's read
+timeout accordingly.
+
 ## Settings
 
 | Variable | Default | Meaning |
@@ -41,8 +45,8 @@ Run one instance: rate limits and access checks live in memory.
 | `BREVIEW_MAX_REVIEWS_PER_TOKEN` | 2 | of which per token |
 | `BREVIEW_RATE_LIMIT` / `BREVIEW_RATE_BURST` | 10 / 60 | API requests per second and burst, per token |
 | `BREVIEW_SUBPROCESS_TIMEOUT` | 120 | seconds for one `git`, `gh` or `bruin` command |
-| `BREVIEW_CLONE_TIMEOUT` | 300 | seconds for one clone |
-| `BREVIEW_REVIEW_TIMEOUT` | 600 | seconds for one review, including the wait for a slot |
+| `BREVIEW_CLONE_TIMEOUT` | 900 | seconds for one clone |
+| `BREVIEW_REVIEW_TIMEOUT` | 1200 | seconds for one review, including the wait for a slot |
 | `BREVIEW_VALIDATE` | on | `0` skips `bruin validate` |
 
 AI summaries, self-update, the update check and the default repository are off.

@@ -43,7 +43,7 @@ func EnableHosted(c Hosted) (restore func()) {
 		c.Timeout = 2 * time.Minute
 	}
 	if c.CloneTimeout <= 0 {
-		c.CloneTimeout = 5 * time.Minute
+		c.CloneTimeout = 15 * time.Minute
 	}
 	if c.GitProtocols == "" {
 		c.GitProtocols = "https"
