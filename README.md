@@ -1,5 +1,7 @@
 # breview
 
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 breview is a local app that makes reviewing GitHub PRs on [Bruin](https://github.com/bruin-data/bruin) pipeline
 repos easier: it shows what changed in the asset lineage, the diff of each asset (code and definition split), and
 lets you read and write PR comments, all in one browser tab. It ships as a single CLI binary with the UI embedded.
@@ -466,6 +468,17 @@ make release VERSION=v0.1.0
 `checksums.txt` and publishes everything as a GitHub release with `gh`. It needs only `go`, `npm` and an authenticated
 `gh`.
 
+## Contributing
+
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems
+privately as described in [SECURITY.md](SECURITY.md).
+
 ## License
 
-No license has been chosen yet, so there is no LICENSE file: the code is public to read, but no rights to reuse or redistribute it are granted until one is added.
+breview is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 Sabri Karagonen.
+
+The binary embeds a web UI built from third-party open-source packages (including the Geist typeface, under the SIL
+Open Font License); their licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+breview is an independent project and is not an official Bruin product. Its interface borrows the look of
+[dac](https://github.com/bruin-data/dac), Bruin's dashboard-as-code tool.

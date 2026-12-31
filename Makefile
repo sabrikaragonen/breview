@@ -9,7 +9,7 @@ LDFLAGS := -s -w \
 	-X $(MODULE)/internal/version.Commit=$(COMMIT) \
 	-X $(MODULE)/internal/version.Date=$(DATE)
 
-.PHONY: build web dev test test-go test-web test-install fmt lint snapshot release clean set-owner help
+.PHONY: build web dev test test-go test-web test-install fmt lint snapshot notices release clean set-owner help
 
 help:
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -47,6 +47,9 @@ lint: ## go vet (+ gofumpt check)
 
 snapshot: ## build every platform's archive into dist/ without publishing
 	sh scripts/release.sh v0.0.0 --dry-run
+
+notices: ## regenerate THIRD_PARTY_NOTICES.md from the frontend dependencies
+	sh scripts/third-party-notices.sh
 
 release: ## build and publish a GitHub release: make release VERSION=v0.1.0
 	sh scripts/release.sh $(VERSION)

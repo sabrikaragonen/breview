@@ -39,7 +39,7 @@ for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; d
 	[ "$os" = windows ] && bin=breview.exe
 	echo "building $name"
 	CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "$LDFLAGS" -o "$stage/$bin" .
-	cp README.md "$stage/"
+	cp README.md LICENSE NOTICE THIRD_PARTY_NOTICES.md "$stage/"
 	if [ "$os" = windows ]; then
 		(cd "$stage" && zip -q "../$name.zip" ./*)
 	else
