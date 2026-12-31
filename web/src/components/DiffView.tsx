@@ -6,6 +6,7 @@ import type { DiffSection, FileDiff, Thread } from "../types";
 import type { PendingItem } from "../lib/pendingReview";
 import { languageFor } from "../lib/format";
 import { highlightDiffDom } from "../lib/highlight";
+import { sanitizeDiffHtml } from "../lib/sanitize";
 import { useStoredState } from "../hooks/storage";
 import { commentTarget, lineRows, rowHasThread, rowInfo, type CommentTarget } from "../lib/diffRows";
 import { buildLineMap, type LineMap } from "../lib/sectionLines";
