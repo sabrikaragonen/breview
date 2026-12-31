@@ -10,6 +10,7 @@ import "./styles/rendered.css";
 import "./styles/validation.css";
 import "./styles/since.css";
 import "./styles/update.css";
+import "./styles/auth.css";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root");

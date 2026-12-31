@@ -1,4 +1,5 @@
 import { mockKind, refQuery, sleep, url } from "./api";
+import { apiFetch } from "./lib/apiFetch";
 import { MOCK_REWRITTEN_HEAD, mockCommits, mockInterdiff } from "./lib/mockSince";
 import type { FileDiff, PRRef } from "./types";
 import type { CommitInfo, HistoryProblem } from "./types/since";
@@ -16,7 +17,7 @@ export class HistoryError extends Error {
 }
 
 async function getJSON<T>(path: string, query: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url(path, query), { signal });
+  const res = await apiFetch(url(path, query), { signal });
   if (res.ok) return (await res.json()) as T;
   let msg = `GET ${path} failed: ${res.status} ${res.statusText}`;
   let code = "";

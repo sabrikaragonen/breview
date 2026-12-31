@@ -1,4 +1,5 @@
 import { mockKind } from "./api";
+import { apiFetch } from "./lib/apiFetch";
 import type { PRRef } from "./types";
 import type { Check, Checks } from "./types/validation";
 
@@ -78,7 +79,7 @@ export async function fetchChecks(ref: PRRef, opts: { signal: AbortSignal; refre
   }
   const q = new URLSearchParams({ repo: ref.repo, number: String(ref.number) });
   if (opts.refresh) q.set("refresh", "1");
-  const res = await fetch(`/api/checks?${q}`, { signal: opts.signal });
+  const res = await apiFetch(`/api/checks?${q}`, { signal: opts.signal });
   if (!res.ok) {
     let msg = `GET /api/checks failed: ${res.status} ${res.statusText}`;
     try {

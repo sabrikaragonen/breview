@@ -3,9 +3,15 @@ import { useUpdate } from "../hooks/useUpdate";
 import { describeProgress, MANUAL_COMMAND, safeLink, tag } from "../lib/update";
 import { relativeTime } from "../lib/time";
 import { UpdateToast } from "./UpdateToast";
+import { useHosted } from "./HostedContext";
 
 /** A small "Update available" chip with a popover: release info, the manual command, and a one-click update. Renders nothing when there is no update. */
 export function UpdateChip() {
+  // a hosted server is not the user's to update
+  return useHosted() ? null : <LocalUpdateChip />;
+}
+
+function LocalUpdateChip() {
   const u = useUpdate();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);

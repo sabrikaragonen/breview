@@ -207,7 +207,7 @@ export function PatchBody({ patch, fullPatch, path, lang, format, changed, binar
 
   const rendered = useMemo(() => {
     if (binary || !patch || tooBig) return "";
-    return diffHtml(patch, { drawFileList: false, outputFormat: format, matching: "lines", diffStyle: "word", renderNothingWhenEmpty: false });
+    return sanitizeDiffHtml(diffHtml(patch, { drawFileList: false, outputFormat: format, matching: "lines", diffStyle: "word", renderNothingWhenEmpty: false }));
   }, [binary, patch, format, tooBig]);
 
   useEffect(() => {

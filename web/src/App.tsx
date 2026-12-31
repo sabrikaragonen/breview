@@ -1,6 +1,10 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { fetchConfig, mockReason } from "./api";
-import type { AppConfig, PRRef, Review, ScopeMode, Thread, ViewId } from "./types";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { mockReason } from "./api";
+import { useAuthGate } from "./hooks/useAuthGate";
+import { HostedContext } from "./components/HostedContext";
+import { SignIn } from "./components/SignIn";
+import { getToken } from "./lib/auth";
+import type { PRRef, Review, ScopeMode, Thread, ViewId } from "./types";
 import { buildAdjacency, changedAncestors, changedOrder, computeScope, hiddenNeighbourCounts, isChanged, pipelineStats } from "./lib/graph";
 import { useHashSelection } from "./hooks/useHashSelection";
 import { useViewed } from "./hooks/useViewed";
@@ -47,20 +51,10 @@ import { useAI, useAIRaw } from "./components/AIContext";
 import { AIDrawer } from "./components/AIDrawer";
 import { stepOrder, stepPosition } from "./lib/ai";
 
-type ConfigState = { phase: "loading" } | { phase: "error"; message: string } | { phase: "ready"; config: AppConfig };
-
 export default function App() {
-  const [cfg, setCfg] = useState<ConfigState>({ phase: "loading" });
+  const { state: cfg, reload: loadConfig, signIn, signOut } = useAuthGate();
   const theme = useTheme();
   const { route, navigate } = useRoute();
-
-  const loadConfig = useCallback(() => {
-    setCfg({ phase: "loading" });
-    fetchConfig()
-      .then((r) => setCfg({ phase: "ready", config: r.config }))
-      .catch((e: unknown) => setCfg({ phase: "error", message: e instanceof Error ? e.message : String(e) }));
-  }, []);
-  useEffect(loadConfig, [loadConfig]);
 
   const config = cfg.phase === "ready" ? cfg.config : null;
   const initial = config && !config.local ? config.initial : undefined;
@@ -83,17 +77,21 @@ export default function App() {
         <h2>Could not reach the breview server</h2>
         <p className="mono small error">{cfg.message}</p>
         <button type="button" className="btn primary" onClick={loadConfig}>Retry</button>
+        {getToken() && <button type="button" className="btn" onClick={signOut}>Sign out</button>}
       </div>
     );
   }
-  if (cfg.config.local) return <ReviewScreen pr={null} viewer="" theme={theme} />;
+  if (cfg.phase === "signin") return <SignIn rejected={cfg.rejected} onSubmit={signIn} />;
+  // local mode has no session, and the context then keeps its null default
+  const hosted = (page: ReactNode) => <HostedContext.Provider value={cfg.session}>{page}</HostedContext.Provider>;
+  if (cfg.config.local) return hosted(<ReviewScreen pr={null} viewer="" theme={theme} />);
 
   const repo = route.repo || cfg.config.defaultRepo;
   if (route.pr !== null && repo) {
-    return <ReviewScreen pr={{ repo, number: route.pr }} origin={route.view} viewer={cfg.config.viewer ?? ""} theme={theme} navigate={navigate} />;
+    return hosted(<ReviewScreen pr={{ repo, number: route.pr }} origin={route.view} viewer={cfg.config.viewer ?? ""} theme={theme} navigate={navigate} />);
   }
   if (initial && landing) return <div className="center-state" role="status"><div className="spinner" aria-hidden="true" /></div>;
-  return (
+  return hosted(
     <PRBrowser
       route={route}
       defaultRepo={cfg.config.defaultRepo}
@@ -102,7 +100,7 @@ export default function App() {
       theme={theme.pref}
       onTheme={theme.cycle}
       version={cfg.config.version}
-    />
+    />,
   );
 }
 

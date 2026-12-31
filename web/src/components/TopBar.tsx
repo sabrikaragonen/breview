@@ -8,6 +8,7 @@ import { ValidationChip } from "./ValidationChip";
 import type { ChecksHandle } from "../hooks/useChecks";
 import type { PlacedIssue } from "../lib/validation";
 import { UpdateChip } from "./UpdateChip";
+import { Account } from "./Account";
 import { BreakingChip } from "./BreakingChip";
 import type { ColumnImpact } from "../types/columns";
 import type { AssetNode } from "../types";
@@ -213,6 +214,7 @@ export function TopBar({ review, reviewed, total, updated = 0, otherFiles, onGoT
         <button type="button" className="btn icon" onClick={onTheme} title={`Theme: ${theme} (click to change)`} aria-label={`Theme: ${theme}. Click to change`}>
           {THEME_ICON[theme]}
         </button>
+        <Account />
       </div>
     </header>
   );
